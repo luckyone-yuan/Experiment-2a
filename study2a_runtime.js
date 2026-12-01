@@ -3,7 +3,7 @@
   'use strict';
   const ID = 'tTgFBxDBEyJn', API = 'https://pipe.jspsych.org/api/data/';
   const PREFIX = 'study2a:' + ID + ':';
-  const names = ['', '黑色', '红色', '蓝色', '绿色'];
+  const taskName = n => `${n}-back`;
   const letters = [...'BCDFGHJKLMNPRSTVXZ'];
   const pairs = [[1,2],[1,3],[1,4],[2,3],[2,4],[3,4]];
   const steps = [125,63,33,15,8,5];
@@ -101,16 +101,16 @@
       try { const record=JSON.parse(raw); d=record.data||record; } catch (_) { continue; }
       if (!d || d.group!==group || !d.session_id) continue;
       screen('发现本机保存的记录','可以补交上次的记录，或保留记录并开始新实验。');
-      if (await choice(['补交记录','保留并继续'])===1) continue;
+      if (await choice(['补交记录','保留记录并开始新实验'])===1) return false;
       try {
         await upload(d);
         if(localStorage.getItem(k)===raw) localStorage.removeItem(k);
-        await page('记录已提交','服务器已确认收到上次的记录。');
-      } catch (_) { await page('尚未确认提交','原记录仍保存在本浏览器，可稍后重试。'); }
+        await page('记录已提交','服务器已确认收到上次的记录，可以结束。','结束'); return true;
+      } catch (_) { await page('尚未确认提交','原记录仍保存在本浏览器，请稍后重新打开链接补交。','结束'); return true; }
     }
   }
   async function entry(group) {
-    screen('实验 2a · 流程介绍','请使用电脑键盘，在安静的环境中独立完成。实验约需 30 分钟。你将填写一份问卷，体验四种字母任务、评价体验，再选择任务并完成随机抽中的一轮。');
+    screen('实验 2a · 流程介绍','请使用电脑键盘，在安静的环境中独立完成。实验约需 30 分钟。你将填写一份问卷，体验1-back、2-back、3-back 和 4-back 四种字母任务、评价体验，再选择任务并完成随机抽中的一轮。');
     await choice(['开始']);
     try { if(!document.fullscreenElement) await document.documentElement.requestFullscreen(); } catch (_) {}
     screen('请输入被试编号和本人手机号',`<form class="entry-fields" style="width:min(90%,28rem);margin:auto">
@@ -119,10 +119,10 @@
       <button class="primary">继续</button></form>`);
     const form=$('form');
     await new Promise(r=>form.onsubmit=e=>{e.preventDefault();r();});
-    data={protocol_version:'study2a-web-v2',experiment_id:ID,session_id:crypto.randomUUID(),
+    data={protocol_version:'study2a-web-v2-nback-labels',experiment_id:ID,session_id:crypto.randomUUID(),
       participant_id:form.elements.pid.value.trim(),phone:form.elements.phone.value.trim(),group,
       started_at:iso(),status:'in_progress',stage_seconds:{},display:{fullscreen:!!document.fullscreenElement,
-      user_agent:navigator.userAgent},nfc_version:'Kuang_2005_Cacioppo_items_1_17_Chinese_7point',
+      user_agent:navigator.userAgent},task_labels:[1,2,3,4].map(taskName),stimulus_renderer:'native-text-cross-v1',nfc_version:'Kuang_2005_Cacioppo_items_1_17_Chinese_7point',
       nfc:[],understanding:[],nback:[],tlx:[],cad:[],pair_results:[],payout:null};
     started=now(); save(); void checkpoint();
     timer=setInterval(checkpoint,60000);
@@ -150,11 +150,11 @@
     data.nfc_total=data.nfc.reduce((sum,x)=>sum+x.scored,0);
     data.stage_seconds.nfc=(now()-start)/1000; save();
   }
-  const rule=n=>`将当前字母与<strong>往前数 ${n} 个位置</strong>的字母比较。<br>
+  const rule=n=>`本任务是 <strong>${taskName(n)}</strong>。请将当前字母与<strong>往前数 ${n} 个位置</strong>的字母比较。<br>
     <b class="green">相同，请按键盘上的【→ 右方向键】。</b><br>
     <b class="red">不同，或前面不足 ${n} 个字母，请按【← 左方向键】。</b>`;
   async function understand(n) {
-    await page(names[n]+'任务 · 规则理解',rule(n),'看示例');
+    await page(taskName(n)+' · 规则理解',rule(n),'看示例');
     for (const same of [true,false]) {
       let passed=false;
       while (!passed) {
@@ -162,11 +162,11 @@
         seq[seq.length-1]=same?seq[target]:pick(letters.filter(c=>c!==seq[target]));
         const line=seq.map((c,i)=>i===seq.length-1?`<b>【当前：${c}】</b>`:`${i+1}. ${c}`).join('　');
         const base={n,example:same?1:2,letters:seq.join('')};
-        screen('规则示例',`${line}<p>应该与第几个字母比较？</p>`);
+        screen(taskName(n)+' · 规则示例',`${line}<p>应该与第几个字母比较？</p>`);
         const pos=1+await choice(seq.slice(0,-1).map((_,i)=>`第 ${i+1} 个`));
         data.understanding.push({...base,step:'position',selected_position:pos,correct_position:target+1,passed:pos===target+1}); save();
         if(pos!==target+1){await page('再试一次',`从当前字母往前数 ${n} 个位置，是第 ${target+1} 个字母。`);continue;}
-        screen('规则示例',line+'<p>这一次应该按哪个键？</p>');
+        screen(taskName(n)+' · 规则示例',line+'<p>这一次应该按哪个键？</p>');
         const right=await choice(['← 左方向键','→ 右方向键'])===1;
         passed=right===same;
         data.understanding.push({...base,step:'response',target_position:target+1,key:right?'right':'left',
@@ -189,10 +189,10 @@
     const b=block; if(!b) return;
     const t=now(), elapsed=t-b.start;
     if(b.phase==='start'){
-      glyph.textContent='+'; b.start=t; b.phase='fix'; return;
+      glyph.textContent=''; glyph.setAttribute('data-fix',''); b.start=t; b.phase='fix'; return;
     }
     if(b.phase==='fix' && elapsed>=2000){
-      glyph.textContent=b.seq[b.i]; b.fix=Math.round(elapsed); b.start=t;
+      glyph.removeAttribute('data-fix'); glyph.textContent=b.seq[b.i]; b.fix=Math.round(elapsed); b.start=t;
       b.phase='letter'; b.response=null; b.rt=null; return;
     }
     if(b.phase!=='letter'||elapsed<1500) return;
@@ -202,7 +202,7 @@
       omission:b.response===null,rt_ms:b.rt,fixation_duration_ms:b.fix,stimulus_duration_ms:Math.round(elapsed)};
     b.rows.push(row); data.nback.push(row); ++b.i;
     if(b.i===32){glyph.hidden=true; block=null; save(); b.resolve(b.rows);return;}
-    glyph.textContent='+'; b.phase='fix'; b.start=t; save();
+    glyph.textContent=''; glyph.setAttribute('data-fix',''); b.phase='fix'; b.start=t; save();
   }
   function press(e) {
     if(!block || !['ArrowLeft','ArrowRight'].includes(e.key)) return;
@@ -213,7 +213,7 @@
     }
   }
   async function rate(n) {
-    screen(names[n]+'任务评价','请评价刚才两个区块的体验。每题的 1 分对应左端说明，20 分对应右端说明。');
+    screen(taskName(n)+' · 任务评价','请评价刚才两个区块的体验。每题的 1 分对应左端说明，20 分对应右端说明。');
     const form=document.createElement('form'); $('.body').append(form);
     const scores={n}; data.tlx_draft=scores;
     for(const [field,q,low,high] of ratings){
@@ -235,12 +235,12 @@
     const start=now();
     for(const n of [1,2,3,4]){
       await understand(n);
-      await page(names[n]+'任务 · 正式任务规则',
+      await page(taskName(n)+' · 正式任务规则',
         '每个区块有 32 轮。先看中央的“+”约 2 秒。<b>字母出现时立即判断，在字母消失前按一次键</b>（约 1.5 秒）。<br><br>'+rule(n),'开始第 1 区块');
       for(const num of [1,2]){
         const rows=await runBlock(n,num,'experience');
         const acc=target=>{const a=rows.filter(x=>x.target===target);return (100*a.filter(x=>x.correct).length/a.length).toFixed(1)+'%';};
-        await page('本区块已完成',`相同字母试次正确率：${acc(true)}<br>不同字母试次正确率：${acc(false)}`,num===1?'开始第 2 区块':'评价任务');
+        await page(taskName(n)+' · 本区块已完成',`相同字母试次正确率：${acc(true)}<br>不同字母试次正确率：${acc(false)}`,num===1?'开始第 2 区块':'评价任务');
       }
       await rate(n);
     }
@@ -248,8 +248,8 @@
   }
   async function offer(phase,pair,values,ordinal){
     const order=shuffle(pair);
-    screen(`${phase==='equal'?'等额':'动态'}积分选择　${ordinal}`,'请选择你更愿意接受的选项。');
-    const start=now(), selected=order[await choice(order.map(n=>`${names[n]}任务　${(values[n]/100).toFixed(2)} 积分`))];
+    screen(`${phase==='equal'?'等额':'动态'}积分选择　${ordinal}`,'任务名称中的数字表示要往前数几位。请选择你更愿意接受的选项。');
+    const start=now(), selected=order[await choice(order.map(n=>`${taskName(n)}　${(values[n]/100).toFixed(2)} 积分`))];
     const row={id:data.cad.length+1,phase,pair,left_n:order[0],right_n:order[1],
       left_cents:values[order[0]],right_cents:values[order[1]],selected_n:selected,
       selected_cents:values[selected],rt_ms:Math.round(now()-start)};
@@ -285,7 +285,7 @@
     const payout=data.payout={drawn_choice_id:draw.id,n:draw.selected_n,shown_points:draw.selected_cents/100,block_completed:false};
     data.stage_seconds.cad=(now()-start)/1000;save();
     const payoutStart=now();
-    await page('抽签结果',`抽中的是你选择的【${names[payout.n]}任务】，当时显示 ${payout.shown_points.toFixed(2)} 积分。请完成一个区块。`,'开始任务');
+    await page('抽签结果',`抽中的是你选择的【${taskName(payout.n)}】，当时显示 ${payout.shown_points.toFixed(2)} 积分。请完成一个区块。`,'开始任务');
     await runBlock(payout.n,1,'payout'); payout.block_completed=true;
     data.stage_seconds.payout=(now()-payoutStart)/1000;
   }
@@ -293,7 +293,7 @@
     const g=new URLSearchParams(location.search).get('g');
     if(!['a','c'].includes(g)){screen('无法启动实验','请使用研究者提供的完整实验链接。');return;}
     const group=g==='a'?'short_video_addiction':'control';
-    await recover(group);await entry(group);await nfc();await experience();await cad();
+    if(await recover(group)){window.study2aFinished=true;return;} await entry(group);await nfc();await experience();await cad();
     clearInterval(timer);data.status='completed';data.finished_at=iso();
     data.elapsed_seconds=Math.round((now()-started)/1000);save();
     while(!confirmed){
@@ -315,8 +315,15 @@
     if(ui)return;
     window.study2aFinished=false;ui=document.getElementById('study-ui');
     glyph=document.createElement('div');
-    glyph.style.cssText='position:fixed;inset:0;z-index:10000;pointer-events:none;text-align:center;align-content:center;color:#000;font:700 7.5vh/1 Arial,sans-serif;text-shadow:none;filter:none;';
+    glyph.style.cssText='position:fixed;inset:0;z-index:10000;pointer-events:none;text-align:center;align-content:center;color:#000;background:#fff;color:#000;font-family:inherit;font-size:clamp(30px,4vh,44px);font-weight:600;line-height:1;text-shadow:none;filter:none;';
     glyph.hidden=true;document.body.append(glyph);
+    // Use native text for letters and two solid, centered strokes for fixation.
+    const css=document.createElement('style');
+    css.textContent='#study2a-glyph:not([hidden]){display:grid;place-items:center}'+
+      '#study2a-glyph[data-fix]::before,#study2a-glyph[data-fix]::after{content:"";grid-area:1/1;background:#000}'+
+      '#study2a-glyph[data-fix]::before{width:22px;height:2px}'+
+      '#study2a-glyph[data-fix]::after{width:2px;height:22px}';
+    glyph.id='study2a-glyph';document.head.append(css);
     document.addEventListener('keydown',press);
     window.addEventListener('online',checkpoint);
     window.addEventListener('pagehide',save);
