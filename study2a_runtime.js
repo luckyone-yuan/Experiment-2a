@@ -163,7 +163,7 @@
     root().querySelectorAll('[data-answer]').forEach(function(btn){btn.addEventListener('click',function(){
       var key=btn.getAttribute('data-answer'),correct=ex.same?'right':'left',passed=key===correct;
       app.data.understanding.push({n:app.n,example:which+1,step:'response',letters:ex.letters.join(''),target_position:ex.pos+1,key:key,correct_key:correct,passed:passed});
-      if(passed)showRuleExample(which+1);else page('再看一个示例','两个字母'+(ex.same?'相同，应按右方向键。':'不同，应按左方向键。'),'再试一次',function(){showRuleExample(which);});
+      if(passed)showRuleExample(which+1);else page('再看一个示例','两个字母'+(ex.same?'相同，应按右方向键→。':'不同，应按左方向键←。'),'再试一次',function(){showRuleExample(which);});
     });});
   }
   function formalInstruction() {
