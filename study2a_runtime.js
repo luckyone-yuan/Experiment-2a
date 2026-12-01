@@ -67,7 +67,7 @@
   function showWelcome() {
     var group=new URLSearchParams(window.location.search).get('g');
     if(group!=='a'&&group!=='c'){render('无法启动实验','当前实验链接缺少有效的组别参数。请使用研究者提供的实验链接。','');return;}
-    page('实验 2a · 流程介绍','本实验约需 30 分钟。请在安静的环境中使用电脑独立完成。<br><br>你将填写日常思考习惯问卷，完成四种字母记忆任务并评价体验，然后进行任务选择。<br><br>每轮会显示两个任务和完成任务可获得的积分。所有选择结束后，程序会从动态积分阶段随机抽取一轮；你将完成该轮自己选中的任务，并按当时显示的积分获得相应比例的额外报酬。<br><br>正式任务中，字母出现时立即判断：与往前数相应位置的字母相同按右方向键，不同或尚无可比较字母按左方向键。请使用电脑键盘。','开始',function(){
+    page('实验 2a · 流程介绍','本实验约需 30 分钟。请在安静的环境中使用电脑独立完成。<br><br>你将填写日常思考习惯问卷，完成四种字母记忆任务并评价体验，然后进行任务选择。<br><br>每轮会显示两个任务和完成任务可获得的积分。所有选择结束后，程序会从动态积分阶段随机抽取一轮；你将完成该轮自己选中的任务，并按当时显示的积分获得相应比例的额外报酬。<br><br>正式任务中，字母出现时立即判断：与往前数相应位置的字母相同按→右方向键；不同或尚无可比较字母按←左方向键。请使用电脑键盘。','开始',function(){
       var p=document.documentElement.requestFullscreen?document.documentElement.requestFullscreen():Promise.resolve();
       Promise.resolve(p).catch(function(){}).then(showEntry);
     });
@@ -163,11 +163,11 @@
     root().querySelectorAll('[data-answer]').forEach(function(btn){btn.addEventListener('click',function(){
       var key=btn.getAttribute('data-answer'),correct=ex.same?'right':'left',passed=key===correct;
       app.data.understanding.push({n:app.n,example:which+1,step:'response',letters:ex.letters.join(''),target_position:ex.pos+1,key:key,correct_key:correct,passed:passed});
-      if(passed)showRuleExample(which+1);else page('再看一个示例','两个字母'+(ex.same?'相同，应按右方向键→。':'不同，应按左方向键←。'),'再试一次',function(){showRuleExample(which);});
+      if(passed)showRuleExample(which+1);else page('再看一个示例','两个字母'+(ex.same?'相同，应按→右方向键。':'不同，应按←左方向键。'),'再试一次',function(){showRuleExample(which);});
     });});
   }
   function formalInstruction() {
-    page(LABEL[app.n]+'任务 · 正式任务规则','每个区块有 32 轮。每轮先显示“+”约 2 秒，随后显示一个字母约 1.5 秒。<br><br><strong class="accent">看到字母时立即判断并按键：</strong><br><strong class="green">当前字母 = 往前数 '+app.n+' 个位置的字母 → 按右方向键</strong><br><strong class="red">当前字母 ≠ 往前数 '+app.n+' 个位置的字母 → 按左方向键</strong><br><strong class="red">尚无足够字母进行比较 → 按左方向键</strong><br><br>请只在字母呈现期间按一次键，尽量又快又准确。','开始第 1 区块',function(){startBlock(app.n,1,'experience');});
+    page(LABEL[app.n]+'任务 · 正式任务规则','每个区块有 32 轮。每轮先显示“+”约 2 秒，随后显示一个字母约 1.5 秒。<br><br><strong class="accent">看到字母时立即判断并按键：</strong><br><strong class="green">当前字母 = 往前数 '+app.n+' 个位置的字母 → 按键盘上的 → 右方向键</strong><br><strong class="red">当前字母 ≠ 往前数 '+app.n+' 个位置的字母 → 按键盘上的 ← 左方向键</strong><br><strong class="red">尚无足够字母进行比较 → 按左方向键</strong><br><br>请只在字母呈现期间按一次键，尽量又快又准确。','开始第 1 区块',function(){startBlock(app.n,1,'experience');});
   }
   function makeBlock(n) {
     var targetPos=shuffle(Array.from({length:32-n},function(_,i){return i+n;})).slice(0,8).sort(function(a,b){return a-b;});
@@ -273,7 +273,7 @@
   window.study2aInit=function(psychoJS,visual,util){
     app={psychoJS:psychoJS,visual:visual,util:util,pageDone:false,pageFn:null,levelIndex:0,pairResults:[]};
     window.study2aFinished=false;
-    app.stim=new visual.TextStim({win:psychoJS.window,name:'study2aStimulus',text:'',font:'Arial',pos:[0,0],height:0.12,wrapWidth:1.4,units:'height',color:new util.Color('#20242a'),alignHoriz:'center',alignVert:'center',autoLog:false});
+    app.stim=new visual.TextStim({win:psychoJS.window,name:'study2aStimulus',text:'',font:'Arial',pos:[0,0],height:0.20,wrapWidth:1.4,units:'height',color:new util.Color('#20242a'),bold:true,alignHoriz:'center',alignVert:'center',autoLog:false});
     document.addEventListener('keydown',keyDown);
     showWelcome();
   };
