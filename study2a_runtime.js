@@ -82,9 +82,10 @@
     ui.innerHTML=`<main class="card"><h1>${title}</h1><section class="body">${html}</section>
       <div class="actions"></div></main>`;
   }
-  function choice(labels,container=$('.actions')) {
+  function choice(labels,container=$('.actions'),buttonClass='primary') {
     return new Promise(resolve=>labels.forEach((label,i)=>{
-      const b=document.createElement('button'); b.className='primary'; b.textContent=label;
+      const b=document.createElement('button'); b.className=buttonClass; b.textContent=label;
+      if(buttonClass==='scale-btn') b.style.cssText='width:100%;min-width:0;padding:0';
       b.onclick=()=>{container.querySelectorAll('button').forEach(x=>x.disabled=true); resolve(i);};
       container.appendChild(b);
     }));
@@ -119,10 +120,10 @@
       <button class="primary">继续</button></form>`);
     const form=$('form');
     await new Promise(r=>form.onsubmit=e=>{e.preventDefault();r();});
-    data={protocol_version:'study2a-web-v2-nback-labels',experiment_id:ID,session_id:crypto.randomUUID(),
+    data={protocol_version:'study2a-web-v2-nback-scale',experiment_id:ID,session_id:crypto.randomUUID(),
       participant_id:form.elements.pid.value.trim(),phone:form.elements.phone.value.trim(),group,
       started_at:iso(),status:'in_progress',stage_seconds:{},display:{fullscreen:!!document.fullscreenElement,
-      user_agent:navigator.userAgent},task_labels:[1,2,3,4].map(taskName),stimulus_renderer:'native-text-cross-v1',nfc_version:'Kuang_2005_Cacioppo_items_1_17_Chinese_7point',
+      user_agent:navigator.userAgent},task_labels:[1,2,3,4].map(taskName),stimulus_renderer:'native-text-cross-large-v2',nfc_version:'Kuang_2005_Cacioppo_items_1_17_Chinese_7point',
       nfc:[],understanding:[],nback:[],tlx:[],cad:[],pair_results:[],payout:null};
     started=now(); save(); void checkpoint();
     timer=setInterval(checkpoint,60000);
@@ -137,14 +138,20 @@
     }
     data.stage_seconds.entry=(now()-started)/1000;
   }
+  function showNfcItem(i) {
+    screen(`日常思考习惯　${i+1} / 17`,`<p class="item">${items[i]}</p>
+      <div style="max-width:426px;margin:1.5em auto">
+        <div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:15px">
+          <span>1 = 完全不符合</span><span>7 = 完全符合</span></div>
+        <div class="scale" style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:clamp(2px,1vw,8px);margin:0"></div>
+      </div>`);
+  }
   async function nfc() {
     const start=now();
     await page('日常思考习惯','请根据平时的实际情况选择。1 = 完全不符合，7 = 完全符合。','开始作答');
     for (let i=0;i<items.length;i++) {
-      screen(`日常思考习惯　${i+1} / 17`,`<p>${items[i]}</p>
-        <div style="display:flex;justify-content:space-between;margin:0 auto .3em;max-width:32rem;font-size:.8em">
-        <span>1 = 完全不符合</span><span>7 = 完全符合</span></div><div class="scale"></div>`);
-      const raw=1+await choice([1,2,3,4,5,6,7],$('.scale'));
+      showNfcItem(i);
+      const raw=1+await choice([1,2,3,4,5,6,7],$('.scale'),'scale-btn');
       data.nfc.push({item:i+1,raw,scored:reverse.has(i+1)?8-raw:raw}); save();
     }
     data.nfc_total=data.nfc.reduce((sum,x)=>sum+x.scored,0);
@@ -154,7 +161,7 @@
     <b class="green">相同，请按键盘上的【→ 右方向键】。</b><br>
     <b class="red">不同，或前面不足 ${n} 个字母，请按【← 左方向键】。</b>`;
   async function understand(n) {
-    await page(taskName(n)+' · 规则理解',rule(n),'看示例');
+    await page(taskName(n)+' · 规则理解',rule(n)+'<br><br>先看两个例子。每次先找出要比较的字母，再判断两个字母是否相同。','看示例');
     for (const same of [true,false]) {
       let passed=false;
       while (!passed) {
@@ -162,11 +169,11 @@
         seq[seq.length-1]=same?seq[target]:pick(letters.filter(c=>c!==seq[target]));
         const line=seq.map((c,i)=>i===seq.length-1?`<b>【当前：${c}】</b>`:`${i+1}. ${c}`).join('　');
         const base={n,example:same?1:2,letters:seq.join('')};
-        screen(taskName(n)+' · 规则示例',`${line}<p>应该与第几个字母比较？</p>`);
+        screen(taskName(n)+' · 示例 '+(same?'1 / 2':'2 / 2'),`${line}<p>应该与第几个字母比较？</p>`);
         const pos=1+await choice(seq.slice(0,-1).map((_,i)=>`第 ${i+1} 个`));
         data.understanding.push({...base,step:'position',selected_position:pos,correct_position:target+1,passed:pos===target+1}); save();
         if(pos!==target+1){await page('再试一次',`从当前字母往前数 ${n} 个位置，是第 ${target+1} 个字母。`);continue;}
-        screen(taskName(n)+' · 规则示例',line+'<p>这一次应该按哪个键？</p>');
+        screen(taskName(n)+' · 示例 '+(same?'1 / 2':'2 / 2'),line+'<p>这一次应该按哪个键？</p>');
         const right=await choice(['← 左方向键','→ 右方向键'])===1;
         passed=right===same;
         data.understanding.push({...base,step:'response',target_position:target+1,key:right?'right':'left',
@@ -236,11 +243,11 @@
     for(const n of [1,2,3,4]){
       await understand(n);
       await page(taskName(n)+' · 正式任务规则',
-        '每个区块有 32 轮。先看中央的“+”约 2 秒。<b>字母出现时立即判断，在字母消失前按一次键</b>（约 1.5 秒）。<br><br>'+rule(n),'开始第 1 区块');
+        '每个区块有 32 轮。先看中央的“+”约 2 秒。<b>字母出现时立即判断，在字母消失前按一次键</b>（约 1.5 秒）。<br><br>'+rule(n),`开始 ${taskName(n)} 第 1 区块`);
       for(const num of [1,2]){
         const rows=await runBlock(n,num,'experience');
         const acc=target=>{const a=rows.filter(x=>x.target===target);return (100*a.filter(x=>x.correct).length/a.length).toFixed(1)+'%';};
-        await page(taskName(n)+' · 本区块已完成',`相同字母试次正确率：${acc(true)}<br>不同字母试次正确率：${acc(false)}`,num===1?'开始第 2 区块':'评价任务');
+        await page(taskName(n)+' · 本区块已完成',`相同字母试次正确率：${acc(true)}<br>不同字母试次正确率：${acc(false)}`,num===1?`开始 ${taskName(n)} 第 2 区块`:'评价任务');
       }
       await rate(n);
     }
@@ -315,14 +322,14 @@
     if(ui)return;
     window.study2aFinished=false;ui=document.getElementById('study-ui');
     glyph=document.createElement('div');
-    glyph.style.cssText='position:fixed;inset:0;z-index:10000;pointer-events:none;text-align:center;align-content:center;color:#000;background:#fff;color:#000;font-family:inherit;font-size:clamp(30px,4vh,44px);font-weight:600;line-height:1;text-shadow:none;filter:none;';
+    glyph.style.cssText='position:fixed;inset:0;z-index:10000;pointer-events:none;text-align:center;align-content:center;color:#000;background:#fff;color:#000;font-family:inherit;font-size:clamp(48px,6vh,68px);font-weight:600;line-height:1;text-shadow:none;filter:none;';
     glyph.hidden=true;document.body.append(glyph);
     // Use native text for letters and two solid, centered strokes for fixation.
     const css=document.createElement('style');
     css.textContent='#study2a-glyph:not([hidden]){display:grid;place-items:center}'+
       '#study2a-glyph[data-fix]::before,#study2a-glyph[data-fix]::after{content:"";grid-area:1/1;background:#000}'+
-      '#study2a-glyph[data-fix]::before{width:22px;height:2px}'+
-      '#study2a-glyph[data-fix]::after{width:2px;height:22px}';
+      '#study2a-glyph[data-fix]::before{width:36px;height:4px}'+
+      '#study2a-glyph[data-fix]::after{width:4px;height:36px}';
     glyph.id='study2a-glyph';document.head.append(css);
     document.addEventListener('keydown',press);
     window.addEventListener('online',checkpoint);
