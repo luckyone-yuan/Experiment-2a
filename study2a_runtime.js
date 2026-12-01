@@ -87,14 +87,36 @@
   }
   function showEntryError(msg) { var b=root().querySelector('.body'); var e=document.createElement('p');e.className='error';e.textContent=msg;b.appendChild(e); }
   function keyboardCheckLeft() {
-    render('设备检查','按键盘上的 <b>← 左方向键</b>。',button('继续','id="left-ok"'));
-    var ok=false; document.addEventListener('keydown',function f(e){if(e.key==='ArrowLeft'){ok=true;document.removeEventListener('keydown',f);}});
-    on('left-ok',function(){if(ok)keyboardCheckRight();else showEntryError('请先按左方向键完成检查。');});
+    render('设备检查','按键盘上的 <b>← 左方向键</b>。<p id="key-status" class="key-status">尚未检测到按键</p>',button('请先按 ←','id="left-ok" disabled'));
+    var btn=document.getElementById('left-ok');
+    function checkKey(e){
+      if(e.key==='ArrowLeft'){
+        e.preventDefault();
+        document.removeEventListener('keydown',checkKey);
+        var status=document.getElementById('key-status');
+        if(status) status.textContent='已检测到 ← 左方向键';
+        btn.disabled=false;
+        btn.textContent='继续';
+      }
+    }
+    document.addEventListener('keydown',checkKey);
+    on('left-ok',keyboardCheckRight);
   }
   function keyboardCheckRight() {
-    render('设备检查','现在按键盘上的 <b>→ 右方向键</b>。',button('继续','id="right-ok"'));
-    var ok=false; document.addEventListener('keydown',function f(e){if(e.key==='ArrowRight'){ok=true;document.removeEventListener('keydown',f);}});
-    on('right-ok',function(){if(ok)startNFC();else showEntryError('请先按右方向键完成检查。');});
+    render('设备检查','现在按键盘上的 <b>→ 右方向键</b>。<p id="key-status" class="key-status">尚未检测到按键</p>',button('请先按 →','id="right-ok" disabled'));
+    var btn=document.getElementById('right-ok');
+    function checkKey(e){
+      if(e.key==='ArrowRight'){
+        e.preventDefault();
+        document.removeEventListener('keydown',checkKey);
+        var status=document.getElementById('key-status');
+        if(status) status.textContent='已检测到 → 右方向键';
+        btn.disabled=false;
+        btn.textContent='继续';
+      }
+    }
+    document.addEventListener('keydown',checkKey);
+    on('right-ok',startNFC);
   }
   function startNFC() { app.data.stage_seconds.entry=Math.round(performance.now()-app.stageStarted)/1000; app.stageStarted=performance.now(); app.nfcIndex=0; page('日常思考习惯','请根据你平时的实际情况作答。<br>1 = 完全不符合，7 = 完全符合。','开始作答',function(){showNFCItem();}); }
   function showNFCItem() {
