@@ -129,7 +129,7 @@ function study2aOnlineRoutineBegin(snapshot) {
     study2aOnlineMaxDurationReached = false;
     // update component parameters for each repeat
     psychoJS.experiment.addData('study2aOnline.started', globalClock.getTime());
-    study2aOnlineMaxDuration = None
+    study2aOnlineMaxDuration = undefined;
     // keep track of which components have finished
     study2aOnlineComponents = [];
     
