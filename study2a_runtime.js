@@ -251,7 +251,7 @@
   window.study2aInit=function(psychoJS,visual,util){
     app={psychoJS:psychoJS,visual:visual,util:util,pageDone:false,pageFn:null,levelIndex:0,pairResults:[]};
     window.study2aFinished=false;
-    app.stim=new visual.TextStim(psychoJS.window,{name:'study2aStimulus',text:'',font:'Arial',pos:[0,0],height:0.12,wrapWidth:1.4,units:'height',color:new util.Color('#20242a'),alignHoriz:'center',alignVert:'center',autoLog:false});
+    app.stim=new visual.TextStim(win:psychoJS.window,{name:'study2aStimulus',text:'',font:'Arial',pos:[0,0],height:0.12,wrapWidth:1.4,units:'height',color:new util.Color('#20242a'),alignHoriz:'center',alignVert:'center',autoLog:false});
     document.addEventListener('keydown',keyDown);
     showWelcome();
   };
