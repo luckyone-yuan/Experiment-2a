@@ -123,7 +123,7 @@
     data={protocol_version:'study2a-web-v2-nback-scale',experiment_id:ID,session_id:crypto.randomUUID(),
       participant_id:form.elements.pid.value.trim(),phone:form.elements.phone.value.trim(),group,
       started_at:iso(),status:'in_progress',stage_seconds:{},display:{fullscreen:!!document.fullscreenElement,
-      user_agent:navigator.userAgent},task_labels:[1,2,3,4].map(taskName),stimulus_renderer:'native-text-cross-large-v2',nfc_version:'Kuang_2005_Cacioppo_items_1_17_Chinese_7point',
+      user_agent:navigator.userAgent},task_labels:[1,2,3,4].map(taskName),stimulus_renderer:'native-text-cross-large-v4',nfc_version:'Kuang_2005_Cacioppo_items_1_17_Chinese_7point',
       nfc:[],understanding:[],nback:[],tlx:[],cad:[],pair_results:[],payout:null};
     started=now(); save(); void checkpoint();
     timer=setInterval(checkpoint,60000);
@@ -139,7 +139,7 @@
     data.stage_seconds.entry=(now()-started)/1000;
   }
   function showNfcItem(i) {
-    screen(`日常思考习惯　${i+1} / 17`,`<p class="item">${items[i]}</p>
+    screen(`日常思考习惯　${i+1} / 17`,`<p class="item" style="font-size:clamp(18px,2.1vw,24px);font-weight:700">${items[i]}</p>
       <div style="max-width:426px;margin:1.5em auto">
         <div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:15px">
           <span>1 = 完全不符合</span><span>7 = 完全符合</span></div>
@@ -322,14 +322,14 @@
     if(ui)return;
     window.study2aFinished=false;ui=document.getElementById('study-ui');
     glyph=document.createElement('div');
-    glyph.style.cssText='position:fixed;inset:0;z-index:10000;pointer-events:none;text-align:center;align-content:center;color:#000;background:#fff;color:#000;font-family:inherit;font-size:clamp(48px,6vh,68px);font-weight:600;line-height:1;text-shadow:none;filter:none;';
+    glyph.style.cssText='position:fixed;inset:0;z-index:10000;pointer-events:none;text-align:center;align-content:center;color:#000;background:#fff;color:#000;font-family:inherit;font-size:clamp(76px,9.5vh,108px);font-weight:800;line-height:1;text-shadow:none;filter:none;';
     glyph.hidden=true;document.body.append(glyph);
     // Use native text for letters and two solid, centered strokes for fixation.
     const css=document.createElement('style');
     css.textContent='#study2a-glyph:not([hidden]){display:grid;place-items:center}'+
       '#study2a-glyph[data-fix]::before,#study2a-glyph[data-fix]::after{content:"";grid-area:1/1;background:#000}'+
-      '#study2a-glyph[data-fix]::before{width:36px;height:4px}'+
-      '#study2a-glyph[data-fix]::after{width:4px;height:36px}';
+      '#study2a-glyph[data-fix]::before{width:52px;height:8px}'+
+      '#study2a-glyph[data-fix]::after{width:8px;height:52px}';
     glyph.id='study2a-glyph';document.head.append(css);
     document.addEventListener('keydown',press);
     window.addEventListener('online',checkpoint);
