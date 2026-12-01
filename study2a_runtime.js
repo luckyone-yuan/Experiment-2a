@@ -189,8 +189,8 @@
     });
   }
   function showTLX(n) {
-    var html='<p>请评价刚才两个区块的体验。每项请选择 1 到 20。</p><div class="ratings">';
-    TLX.forEach(function(item,i){html+='<div class="rating"><label>'+item[1]+'｜'+item[2]+'</label><div class="rating-anchors"><span>'+item[3]+'</span><span>'+item[4]+'</span></div><div class="rating-values">';for(var v=1;v<=20;v++)html+='<label><input type="radio" name="r'+i+'" value="'+v+'"><small>'+v+'</small></label>';html+='</div></div>';});html+='</div>';
+    var html='<p>请评价刚才两个区块的体验。每项请选择 1–20 分：1 分表示最接近左侧描述，20 分表示最接近右侧描述。请选择最符合实际体验的分数。</p><div class="ratings">';
+    TLX.forEach(function(item,i){html+='<div class="rating"><label>'+item[2]+'</label><div class="rating-anchors"><span>'+item[3]+'</span><span>'+item[4]+'</span></div><div class="rating-values">';for(var v=1;v<=20;v++)html+='<label><input type="radio" name="r'+i+'" value="'+v+'"><small>'+v+'</small></label>';html+='</div></div>';});html+='</div>';
     render(LABEL[n]+'任务评价',html,button('提交评价','id="tlx-submit"'));
     on('tlx-submit',function(){var scores={},ok=true;TLX.forEach(function(x,i){var e=root().querySelector('input[name="r'+i+'"]:checked');if(!e)ok=false;else scores[x[0]]=Number(e.value);});if(!ok){showEntryError('请完成全部 7 项评价。');return;}scores.n=n;app.data.tlx.push(scores);app.levelIndex++;startLevel();});
   }
