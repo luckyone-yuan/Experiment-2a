@@ -8,28 +8,28 @@
   const pairs = [[1,2],[1,3],[1,4],[2,3],[2,4],[3,4]];
   const steps = [125,63,33,15,8,5];
   const items = [
-    '我喜欢复杂的问题多于简单的问题。',
-    '遇到需要动很多脑筋的事情，我喜欢由自己负责处理。',
+    '比起简单的问题，我更喜欢复杂的问题。',
+    '遇到很费脑筋的事，我喜欢自己负责。',
     '对我来说思考不是有趣的事。',
-    '比起肯定会考验思考能力的事，我更愿意做不太需要动脑的事。',
-    '我会事先留意哪些情形可能需要深入思考，并尽量避开它们。',
+    '比起很考验思考能力的事，我更愿意做不太费脑筋的事。',
+    '我会提前留意哪些事可能需要深入思考，然后尽量避开这些事。',
     '花很长时间认真琢磨一件事，会给我带来满足感。',
-    '我只会思考到足以解决眼前问题的程度。',
+    '我会思考眼前的问题，直到想出解决它的办法。',
     '比起长期的计划，我更愿意思考日常的小事务。',
     '我喜欢那种一旦学会就不用费多少心思的任务。',
     '靠思考让自己跻身前列，这个想法很吸引我。',
-    '我很享受为问题想出新办法的任务。',
+    '我喜欢为解决问题想出新办法。',
     '学到新的思考方式并不会让我特别兴奋。',
-    '我希望生活里有许多等着我解决的难题。',
-    '用抽象的方式思考，对我很有吸引力。',
+    '我希望生活中有许多需要我动脑筋去解决的难题。',
+    '我喜欢用抽象的方式思考问题。',
     '我更愿意做一项重要、有难度而且考验思考能力的任务，而不是一项有些重要却不怎么需要动脑的任务。',
     '完成一项很费脑力的任务后，我更多是松了一口气，少有满足感。',
-    '一件事能奏效就够了，我不在意它是怎样奏效的，也不在意其中的原因。'
+    '只要一个办法管用就行，我不在意它是怎么起作用的，也不在意它为什么管用。'
   ];
   const reverse = new Set([3,4,5,7,8,9,12,16,17]);
   const ratings = [
     ['mental_demand','任务对你的思考、记忆和判断提出了多高的要求？','非常低','非常高'],
-    ['physical_demand','任务对你的身体活动（例如按键）提出了多高的要求？','非常低','非常高'],
+    ['physical_demand','刚才的任务对你的身体动作（比如按键）要求有多高？','非常低','非常高'],
     ['temporal_demand','任务节奏让你感到多大的时间压力？','非常小','非常大'],
     ['performance','你觉得自己完成得怎么样？','完成得非常好','完成得非常差'],
     ['effort','为了达到刚才的表现，你付出了多少努力？','非常少','非常多'],
@@ -106,7 +106,12 @@
       try {
         await upload(d);
         if(localStorage.getItem(k)===raw) localStorage.removeItem(k);
-        await page('记录已提交','服务器已确认收到上次的记录，可以结束。','结束'); return true;
+        if (d.status === 'completed') {
+          await page('实验已完成','数据已提交。谢谢你的参与。','结束');
+        } else {
+          await page('部分记录已提交','上次已完成部分的记录已提交。你上次未完成整个实验。','结束');
+        }
+        return true;
       } catch (_) { await page('尚未确认提交','原记录仍保存在本浏览器，请稍后重新打开链接补交。','结束'); return true; }
     }
   }
@@ -120,21 +125,16 @@
       <button class="primary">继续</button></form>`);
     const form=$('form');
     await new Promise(r=>form.onsubmit=e=>{e.preventDefault();r();});
-    data={protocol_version:'study2a-web-v2-nback-scale',experiment_id:ID,session_id:crypto.randomUUID(),
+    data={protocol_version:'study2a-web-v3',experiment_id:ID,session_id:crypto.randomUUID(),
       participant_id:form.elements.pid.value.trim(),phone:form.elements.phone.value.trim(),group,
       started_at:iso(),status:'in_progress',stage_seconds:{},display:{fullscreen:!!document.fullscreenElement,
-      user_agent:navigator.userAgent},task_labels:[1,2,3,4].map(taskName),stimulus_renderer:'native-text-cross-large-v4',nfc_version:'Kuang_2005_Cacioppo_items_1_17_Chinese_7point',
+      user_agent:navigator.userAgent},task_labels:[1,2,3,4].map(taskName),stimulus_renderer:'native-text-cross-large-v4',nfc_version:'Kuang_2005_items_1_17_7point_wording_rev1',
       nfc:[],understanding:[],nback:[],tlx:[],cad:[],pair_results:[],payout:null};
     started=now(); save(); void checkpoint();
     timer=setInterval(checkpoint,60000);
     for (const [code,label] of [['ArrowLeft','← 左方向键'],['ArrowRight','→ 右方向键']]) {
       screen('设备检查',`请按键盘上的 <b>${label}</b>。`);
-      await new Promise(resolve=>{
-        function listen(e) { if(e.key===code&&!e.repeat){
-          e.preventDefault(); document.removeEventListener('keydown',listen); resolve();
-        }}
-        document.addEventListener('keydown',listen);
-      });
+      await waitForArrow([code]);
     }
     data.stage_seconds.entry=(now()-started)/1000;
   }
@@ -148,7 +148,7 @@
   }
   async function nfc() {
     const start=now();
-    await page('日常思考习惯','请根据平时的实际情况选择。1 = 完全不符合，7 = 完全符合。','开始作答');
+    await page('日常思考习惯','接下来有 17 句话。请根据你平时的情况，判断每句话与你有多符合。<strong>1 表示完全不符合，7 表示完全符合。</strong>请用鼠标点击最符合你情况的数字，点击后会自动进入下一题。','开始作答');
     for (let i=0;i<items.length;i++) {
       showNfcItem(i);
       const raw=1+await choice([1,2,3,4,5,6,7],$('.scale'),'scale-btn');
@@ -160,25 +160,60 @@
   const rule=n=>`本任务是 <strong>${taskName(n)}</strong>。请将当前字母与<strong>往前数 ${n} 个位置</strong>的字母比较。<br>
     <b class="green">相同，请按键盘上的【→ 右方向键】。</b><br>
     <b class="red">不同，或前面不足 ${n} 个字母，请按【← 左方向键】。</b>`;
+  function waitForArrow(allowed = ['ArrowLeft','ArrowRight']) {
+    return new Promise(resolve => {
+      function onKey(event) {
+        if (event.repeat || !allowed.includes(event.key)) return;
+        event.preventDefault();
+        document.removeEventListener('keydown', onKey);
+        resolve(event.key);
+      }
+      document.addEventListener('keydown', onKey);
+    });
+  }
   async function understand(n) {
-    await page(taskName(n)+' · 规则理解',rule(n)+'<br><br>先看两个例子。每次先找出要比较的字母，再判断两个字母是否相同。','看示例');
-    for (const same of [true,false]) {
-      let passed=false;
-      while (!passed) {
-        const seq=Array.from({length:n+2},()=>pick(letters)), target=seq.length-1-n;
-        seq[seq.length-1]=same?seq[target]:pick(letters.filter(c=>c!==seq[target]));
-        const line=seq.map((c,i)=>i===seq.length-1?`<b>【当前：${c}】</b>`:`${i+1}. ${c}`).join('　');
-        const base={n,example:same?1:2,letters:seq.join('')};
-        screen(taskName(n)+' · 示例 '+(same?'1 / 2':'2 / 2'),`${line}<p>应该与第几个字母比较？</p>`);
-        const pos=1+await choice(seq.slice(0,-1).map((_,i)=>`第 ${i+1} 个`));
-        data.understanding.push({...base,step:'position',selected_position:pos,correct_position:target+1,passed:pos===target+1}); save();
-        if(pos!==target+1){await page('再试一次',`从当前字母往前数 ${n} 个位置，是第 ${target+1} 个字母。`);continue;}
-        screen(taskName(n)+' · 示例 '+(same?'1 / 2':'2 / 2'),line+'<p>这一次应该按哪个键？</p>');
-        const right=await choice(['← 左方向键','→ 右方向键'])===1;
-        passed=right===same;
-        data.understanding.push({...base,step:'response',target_position:target+1,key:right?'right':'left',
-          correct_key:same?'right':'left',passed}); save();
-        if(!passed) await page('再试一次',same?'两个字母相同，请按【→ 右方向键】。':'两个字母不同，请按【← 左方向键】。');
+    const opening = n === 1 ? '第 1 个字母出现时，请' : `前 ${n} 个字母出现时，每次都要`;
+    const demo = `${opening}按【← 左方向键】，同时记住看到的字母。<br>
+      <strong>从第 ${n+1} 个字母开始，才需要比较。</strong>
+      第 ${n+1} 个和第 1 个比，第 ${n+2} 个和第 2 个比，依此类推。`;
+    await page(taskName(n)+' · 规则理解',rule(n)+`<p>${demo}</p>先看两个例子。每次先用鼠标选位置，再用键盘判断是否相同。`,'看示例');
+
+    const conditions = shuffle([true, false]);
+    let lastPassedPosition = null;
+    for (const [index, same] of conditions.entries()) {
+      const title = `${taskName(n)} · 示例 ${index+1} / 2`;
+      let lastAttempt = null;
+      while (true) {
+        const positions = [1,2,3].filter(pos => pos !== lastPassedPosition && pos !== lastAttempt);
+        const position = pick(positions);
+        lastAttempt = position;
+        const seq = Array.from({length:n+position}, () => pick(letters));
+        const compare = seq[position-1];
+        seq[seq.length-1] = same ? compare : pick(letters.filter(c => c !== compare));
+        const line = seq.map((c,i) => i === seq.length-1 ? `<b>【当前：${c}】</b>` : `${i+1}. ${c}`).join('　');
+        const base = {n,example:index+1,match:same,letters:seq.join('')};
+        screen(title,line+'<p>请用鼠标点选要和当前字母比较的位置。</p>');
+        const actions = $('.actions');
+        actions.classList.add('study2a-positions');
+        const selected = 1 + await choice(seq.slice(0,-1).map((_,i) => `第 ${i+1} 个`),actions);
+        data.understanding.push({...base,step:'position',selected_position:selected,correct_position:position,passed:selected===position});
+        save();
+        if (selected !== position) {
+          await page('再试一次',`从当前字母往前数 ${n} 个位置，是第 ${position} 个字母。`);
+          continue;
+        }
+        screen(title,line+'<p><strong>现在请用键盘作答。</strong><br>两个字母相同，按【→ 右方向键】。<br>两个字母不同，按【← 左方向键】。</p>');
+        const response = await waitForArrow();
+        const right = response === 'ArrowRight';
+        const passed = right === same;
+        data.understanding.push({...base,step:'response',target_position:position,key:right?'right':'left',
+          correct_key:same?'right':'left',passed});
+        save();
+        if (passed) {
+          lastPassedPosition = position;
+          break;
+        }
+        await page('再试一次',same?'两个字母相同，请按【→ 右方向键】。':'两个字母不同，请按【← 左方向键】。');
       }
     }
   }
@@ -226,7 +261,9 @@
     for(const [field,q,low,high] of ratings){
       const section=document.createElement('section');
       section.style.cssText='text-align:left;margin:1em 0;overflow-x:auto';
-      section.innerHTML=`<strong>${q}</strong><div style="display:grid;grid-template-columns:repeat(20,minmax(1.7em,1fr));min-width:40em;padding:0 2em;font-size:.72em;text-align:center">
+      const hint = field === 'performance'
+        ? '<p><strong>1 分表示完成得非常好，20 分表示完成得非常差。</strong></p>' : '';
+      section.innerHTML=`<strong>${q}</strong>${hint}<div style="display:grid;grid-template-columns:repeat(20,minmax(1.7em,1fr));min-width:40em;padding:0 2em;font-size:.72em;text-align:center">
         <span style="grid-column:1;justify-self:center;white-space:nowrap">${low}</span>
         <span style="grid-column:20;justify-self:center;white-space:nowrap">${high}</span>
         ${Array.from({length:20},(_,i)=>`<label style="grid-row:2;display:grid;justify-items:center">
@@ -255,7 +292,7 @@
   }
   async function offer(phase,pair,values,ordinal){
     const order=shuffle(pair);
-    screen(`${phase==='equal'?'等额':'动态'}积分选择　${ordinal}`,'任务名称中的数字表示要往前数几位。请选择你更愿意接受的选项。');
+    screen(`${phase==='equal'?'等额':'动态'}积分选择　${ordinal} / ${phase==='equal'?18:36}`,'任务名称中的数字表示要往前数几位。请选择你更愿意接受的选项。');
     const start=now(), selected=order[await choice(order.map(n=>`${taskName(n)}　${(values[n]/100).toFixed(2)} 积分`))];
     const row={id:data.cad.length+1,phase,pair,left_n:order[0],right_n:order[1],
       left_cents:values[order[0]],right_cents:values[order[1]],selected_n:selected,
@@ -264,7 +301,7 @@
   }
   async function cad(){
     const start=now();
-    await page('随机抽取与额外报酬说明','请完成接下来的任务选择。全部选择结束后，程序将从动态积分阶段随机抽取一轮，并安排你完成该轮中自己选中的任务。额外报酬将根据该轮当时显示的积分按比例折算。','开始任务选择');
+    await page('随机抽取与额外报酬说明','每次会出现两个任务和各自对应的积分。请点击你更愿意做的那一项。<br><br>前 18 次选择中，两个任务的积分相同；后 36 次选择中，积分可能不同。全部选完后，会从<strong>后 36 次选择中随机抽取一次</strong>任务完成。<br><br>完成此次任务的积分会影响最终的报酬结算，积分越高额外报酬越高。','开始任务选择');
     let ord=0;
     for(const p of shuffle([...pairs,...pairs,...pairs])){
       await offer('equal',p,{[p[0]]:250,[p[1]]:250},++ord);save();
@@ -292,7 +329,7 @@
     const payout=data.payout={drawn_choice_id:draw.id,n:draw.selected_n,shown_points:draw.selected_cents/100,block_completed:false};
     data.stage_seconds.cad=(now()-start)/1000;save();
     const payoutStart=now();
-    await page('抽签结果',`抽中的是你选择的【${taskName(payout.n)}】，当时显示 ${payout.shown_points.toFixed(2)} 积分。请完成一个区块。`,'开始任务');
+    await page('抽签结果',`抽中的是你选择的【${taskName(payout.n)}】，当时显示 ${payout.shown_points.toFixed(2)} 积分。接下来，请完成一组 32 个字母。`,'开始任务');
     await runBlock(payout.n,1,'payout'); payout.block_completed=true;
     data.stage_seconds.payout=(now()-payoutStart)/1000;
   }
@@ -326,7 +363,8 @@
     glyph.hidden=true;document.body.append(glyph);
     // Use native text for letters and two solid, centered strokes for fixation.
     const css=document.createElement('style');
-    css.textContent='#study2a-glyph:not([hidden]){display:grid;place-items:center}'+
+    css.textContent='.actions.study2a-positions{flex-wrap:wrap}.actions.study2a-positions button{min-width:5em}'+
+      '#study2a-glyph:not([hidden]){display:grid;place-items:center}'+
       '#study2a-glyph[data-fix]::before,#study2a-glyph[data-fix]::after{content:"";grid-area:1/1;background:#000}'+
       '#study2a-glyph[data-fix]::before{width:52px;height:8px}'+
       '#study2a-glyph[data-fix]::after{width:8px;height:52px}';
