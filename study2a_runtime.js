@@ -186,6 +186,7 @@
     data.resumptions ||= [];
     data.interrupted_blocks ||= [];
     data.resume_schema=1;
+    data.instructions_version='letter-selection-feedback-v2';
     if (data.active_seconds==null) {
       const legacyMs=Date.parse(data.saved_at)-Date.parse(data.started_at);
       data.active_seconds=Number.isFinite(legacyMs)?Math.max(0,legacyMs/1000):0;
@@ -249,9 +250,42 @@
     data.nfc_total=data.nfc.reduce((sum,x)=>sum+x.scored,0);
     save();
   }
-  const rule=n=>`本任务是 <strong>${taskName(n)}</strong>。请将当前字母与<strong>往前数 ${n} 个位置</strong>的字母比较。<br>
-    <b class="green">相同，请按键盘上的【→ 右方向键】。</b><br>
-    <b class="red">不同，或前面不足 ${n} 个字母，请按【← 左方向键】。</b>`;
+  const keyRules = '<b class="green">相同，按【→ 右方向键】。</b><br><b class="red">不同，按【← 左方向键】。</b>';
+  const openingRule = n => `最开始的 ${n} 个字母，每次都按<strong>【←】</strong>，同时记住它们。<br>
+    从第 ${n+1} 个字母开始比较——第 ${n+1} 个和第 1 个比，第 ${n+2} 个和第 2 个比，依此类推。`;
+  const formalRules = n => `<div class="study2a-rules">
+    <p>屏幕中央会先出现一个“+”，接着出现一个字母，然后再次出现“+”，再出现下一个字母，就这样依次进行……</p>
+    <p>看到“+”时，请注视屏幕中央，等待字母出现。<br>
+    每次<strong>字母出现</strong>时，请判断<strong>当前字母</strong>与<strong>往前数第 ${n} 个字母</strong>是否相同。</p>
+    <p>${keyRules}</p>
+    <p>每个字母会显示 1.5 秒，请<strong>在字母消失前按一次键</strong>。</p>
+    <p class="study2a-opening">${openingRule(n)}</p></div>`;
+  function exampleScreen(title, seq, instruction, selectedPosition=null) {
+    const previous=selectedPosition===null ? '' : seq.slice(0,-1).map((letter,i)=>
+      `<span class="study2a-letter${i===selectedPosition-1?' study2a-selected':''}">${letter}</span>`).join('');
+    screen(title,`<p>下面是一段按从左到右的顺序出现的字母，红框内的是当前字母。</p>
+      <div class="study2a-example-scroll"><div class="study2a-example-row">
+        <div class="study2a-example-options">${previous}</div>
+        <span class="study2a-letter study2a-current">${seq.at(-1)}<span class="study2a-current-label">当前字母</span></span>
+      </div></div><p>${instruction}</p>`);
+  }
+  async function exampleFeedback(n) {
+    const pending=data.progress.example;
+    if (pending?.n!==n || !pending.feedback) return;
+    const {kind,passed,selected}=pending.feedback;
+    const seq=[...pending.letters], target=seq[pending.position-1];
+    const verdict=passed?'回答正确':'回答错误';
+    const detail=kind==='position'
+      ? `从当前字母往前数第 ${n} 个字母，是从左边数第 ${pending.position} 个字母“${target}”。`
+      : `当前字母“${seq.at(-1)}”与需要比较的字母“${target}”${pending.match?'相同':'不同'}，应按【${pending.match?'→ 右方向键':'← 左方向键'}】。`;
+    exampleScreen(`${taskName(n)} · 示例 ${pending.index+1} / 2`,seq,
+      `<strong class="${passed?'green':'red'}">${verdict}</strong><br>${detail}`,
+      kind==='position'?selected:pending.position);
+    await choice([passed?(kind==='position'?'继续判断相同或不同':pending.index===0?'进入下一个示例':'查看正式任务规则'):'再试一次']);
+    delete pending.feedback;
+    if (pending.step==='done' || pending.step==='retry') delete data.progress.example;
+    save();
+  }
   function waitForArrow(allowed = ['ArrowLeft','ArrowRight']) {
     return new Promise(resolve => {
       function onKey(event) {
@@ -264,15 +298,14 @@
     });
   }
   async function understand(n) {
-    const opening = n === 1 ? '第 1 个字母出现时，请' : `前 ${n} 个字母出现时，每次都要`;
-    const demo = `${opening}按【← 左方向键】，同时记住看到的字母。<br>
-      <strong>从第 ${n+1} 个字母开始，才需要比较。</strong>
-      第 ${n+1} 个和第 1 个比，第 ${n+2} 个和第 2 个比，依此类推。`;
+    await exampleFeedback(n);
     const attempts=data.understanding.filter(row=>row.n===n);
     const passed=attempts.filter(row=>row.step==='response' && row.passed);
     if (passed.length>=2) return;
     if (data.progress.rule_n!==n && !attempts.length) {
-      await page(taskName(n)+' · 规则理解',rule(n)+`<p>${demo}</p>先看两个例子。每次先用鼠标选位置，再用键盘判断是否相同。`,'看示例');
+      await page(taskName(n)+' · 规则理解',`<p>本任务是 <strong>${taskName(n)}</strong>。请判断<strong>当前字母</strong>与<strong>往前数第 ${n} 个字母</strong>是否相同。</p>
+        <p>${keyRules}</p><p>${openingRule(n)}</p>
+        <p>先看两个例子。每次先用鼠标点击需要比较的字母，再用键盘判断是否相同。</p>`,'看示例');
     }
     data.progress.rule_n=n;
     const first=attempts.find(row=>row.example===1);
@@ -300,35 +333,31 @@
         }
         const {position}=pending, seq=[...pending.letters];
         lastAttempt=position;
-        const line = seq.map((c,i) => i === seq.length-1 ? `<b>【当前：${c}】</b>` : `${i+1}. ${c}`).join('　');
         const base = {n,example:index+1,match:pending.match,letters:pending.letters};
         if (pending.step==='position') {
-          screen(title,line+'<p>请用鼠标点选要和当前字母比较的位置。</p>');
-          const actions = $('.actions');
-          actions.classList.add('study2a-positions');
-          const selected = 1 + await choice(seq.slice(0,-1).map((_,i) => `第 ${i+1} 个`),actions);
+          exampleScreen(title,seq,`这是 ${taskName(n)}。请从当前字母往前数<strong>第 ${n} 个字母</strong>，<strong>用鼠标点击它</strong>。`);
+          const selected = 1 + await choice(seq.slice(0,-1),$('.study2a-example-options'),'study2a-letter study2a-letter-option');
           data.understanding.push({...base,step:'position',selected_position:selected,correct_position:position,passed:selected===position});
-          if (selected===position) pending.step='response';
-          else delete data.progress.example;
+          pending.step=selected===position?'response':'retry';
+          pending.feedback={kind:'position',passed:selected===position,selected};
           save();
-          if (selected !== position) {
-            await page('再试一次',`从当前字母往前数 ${n} 个位置，是第 ${position} 个字母。`);
-            continue;
-          }
+          await exampleFeedback(n);
+          if (selected!==position) continue;
         }
-        screen(title,line+'<p><strong>现在请用键盘作答。</strong><br>两个字母相同，按【→ 右方向键】。<br>两个字母不同，按【← 左方向键】。</p>');
+        exampleScreen(title,seq,`请判断<strong>当前字母</strong>与<strong>往前数第 ${n} 个字母</strong>是否相同，并<strong>用键盘作答</strong>。<br><br>${keyRules}`,position);
         const response = await waitForArrow();
         const right = response === 'ArrowRight';
         const passed = right === pending.match;
         data.understanding.push({...base,step:'response',target_position:position,key:right?'right':'left',
           correct_key:pending.match?'right':'left',passed});
-        delete data.progress.example;
+        pending.step=passed?'done':'retry';
+        pending.feedback={kind:'response',passed};
         save();
+        await exampleFeedback(n);
         if (passed) {
           lastPassedPosition = position;
           break;
         }
-        await page('再试一次',pending.match?'两个字母相同，请按【→ 右方向键】。':'两个字母不同，请按【← 左方向键】。');
       }
     }
   }
@@ -420,7 +449,7 @@
       if (!began && data.progress.rules_ready!==n) {
         await understand(n);
         await page(taskName(n)+' · 正式任务规则',
-          '每个区块有 32 轮。先看中央的“+”约 2 秒。<b>字母出现时立即判断，在字母消失前按一次键</b>（约 1.5 秒）。<br><br>'+rule(n),`开始 ${taskName(n)} 第 1 区块`);
+          formalRules(n),`开始 ${taskName(n)} 第 1 区块`);
         data.progress.rules_ready=n; save();
       }
       for (const num of [1,2]) {
@@ -438,7 +467,8 @@
     const order=pending?.phase===phase && pending.ordinal===ordinal ? pending.order : shuffle(pair);
     data.progress.offer={phase,ordinal,order}; save();
     screen(`${phase==='equal'?'等额':'动态'}积分选择　${ordinal} / ${phase==='equal'?18:36}`,'任务名称中的数字表示要往前数几位。请选择你更愿意接受的选项。');
-    const start=now(), selected=order[await choice(order.map(n=>`${taskName(n)}　${(values[n]/100).toFixed(2)} 积分`))];
+    $('.actions').classList.add('study2a-cad-options');
+    const start=now(), selected=order[await choice(order.map(n=>`${taskName(n)}　${(values[n]/100).toFixed(2)} 积分`),$('.actions'),'primary study2a-cad-choice')];
     const row={id:data.cad.length+1,phase,pair,left_n:order[0],right_n:order[1],
       left_cents:values[order[0]],right_cents:values[order[1]],selected_n:selected,
       selected_cents:values[selected],rt_ms:Math.round(now()-start)};
@@ -557,7 +587,21 @@
     glyph.hidden=true;document.body.append(glyph);
     // Use native text for letters and two solid, centered strokes for fixation.
     const css=document.createElement('style');
-    css.textContent='.actions.study2a-positions{flex-wrap:wrap}.actions.study2a-positions button{min-width:5em}'+
+    css.textContent=`
+      .study2a-rules{text-align:left}
+      .study2a-rules .study2a-opening{margin-top:1.3em}
+      .study2a-example-scroll{overflow-x:auto;margin:32px 0}
+      .study2a-example-row,.study2a-example-options{display:flex;align-items:center;gap:clamp(8px,1.4vw,16px)}
+      .study2a-example-row{width:max-content;min-width:100%;justify-content:center;padding:4px 4px 38px}
+      .study2a-letter{display:grid;place-items:center;flex-shrink:0;width:clamp(54px,6vw,80px);height:clamp(64px,7vw,90px);padding:0;border:2px solid #9b9fa8;border-radius:10px;background:#f0f1f3;color:#111;font-family:inherit;font-size:clamp(28px,4vw,44px);font-weight:700;line-height:1.2}
+      .study2a-letter-option{cursor:pointer;background:#e5f1ff;border-color:#4788d1}
+      .study2a-letter-option:hover,.study2a-letter-option:focus-visible{background:#d2e7ff;outline:3px solid #205e9b;outline-offset:2px}
+      .study2a-selected{background:#cfe5ff;border-color:#1765c1;box-shadow:inset 0 0 0 2px #1765c1}
+      .study2a-current{position:relative;background:#ffe5e7;border-color:#b4232f;box-shadow:inset 0 0 0 2px #b4232f}
+      .study2a-current-label{position:absolute;top:calc(100% + 10px);left:50%;transform:translateX(-50%);white-space:nowrap;font-size:clamp(14px,1.7vw,18px);font-weight:700;color:#b4232f}
+      .study2a-cad-options{flex-wrap:wrap;gap:20px}
+      .study2a-cad-choice{font-family:inherit;font-size:clamp(24px,2.6vw,32px);font-weight:700;line-height:1.5;min-height:96px;min-width:min(290px,100%);max-width:100%;padding:20px 24px}
+    `+
       '#study2a-glyph:not([hidden]){display:grid;place-items:center}'+
       '#study2a-glyph[data-fix]::before,#study2a-glyph[data-fix]::after{content:"";grid-area:1/1;background:#000}'+
       '#study2a-glyph[data-fix]::before{width:52px;height:8px}'+
