@@ -26,6 +26,18 @@
     '完成一项很费脑力的任务后，我更多是松了一口气，少有满足感。',
     '只要一个办法管用就行，我不在意它是怎么起作用的，也不在意它为什么管用。'
   ];
+  // Wording used by records created before the v3 questionnaire.
+  const previousItems = {
+    "0": "我喜欢复杂的问题多于简单的问题。",
+    "1": "遇到需要动很多脑筋的事情，我喜欢由自己负责处理。",
+    "3": "比起肯定会考验思考能力的事，我更愿意做不太需要动脑的事。",
+    "4": "我会事先留意哪些情形可能需要深入思考，并尽量避开它们。",
+    "6": "我只会思考到足以解决眼前问题的程度。",
+    "10": "我很享受为问题想出新办法的任务。",
+    "12": "我希望生活里有许多等着我解决的难题。",
+    "13": "用抽象的方式思考，对我很有吸引力。",
+    "16": "一件事能奏效就够了，我不在意它是怎样奏效的，也不在意其中的原因。"
+};
   const reverse = new Set([3,4,5,7,8,9,12,16,17]);
   const ratings = [
     ['mental_demand','任务对你的思考、记忆和判断提出了多高的要求？','非常低','非常高'],
@@ -46,19 +58,31 @@
     return a;
   }
   let ui, glyph, data, block, confirmed=false, busy=false, revision=0, sent=0;
-  let localOK=true, timer, started;
+  let localOK=true, timer, timedStage=null, lastTick=0, closed=false;
+  function changeStage(stage) {
+    if (timedStage) {
+      const seconds=(now()-lastTick)/1000;
+      data.stage_seconds[timedStage]=(data.stage_seconds[timedStage] || 0)+seconds;
+      data.active_seconds+=seconds;
+    }
+    lastTick=now();
+    timedStage=stage;
+  }
   const $ = s => ui.querySelector(s);
   const key = () => PREFIX + data.session_id;
   function save() {
-    if (!data || confirmed) return;
+    if (!data || confirmed || closed) return;
+    changeStage(timedStage);
     data.save_revision=++revision;
     data.saved_at=iso();
     try { localStorage.setItem(key(),JSON.stringify(data)); localOK=true; }
     catch (_) { localOK=false; }
   }
-  async function upload(d) {
+  async function upload(d, reason) {
     const final=d.status==='completed';
-    const tag=final?'final':'checkpoint_'+String(d.save_revision||0).padStart(5,'0');
+    let tag=final?'final':'checkpoint_'+String(d.save_revision||0).padStart(5,'0');
+    // A lost acknowledgement can leave the previous filename occupied on the server.
+    if (reason) tag+='_'+reason+'_'+crypto.randomUUID();
     const controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),15000);
     try {
@@ -93,53 +117,117 @@
   async function page(title,html,label='继续') {
     screen(title,html); await choice([label]);
   }
-  async function recover(group) {
+  function localRecords(group) {
     let keys;
-    try { keys=Object.keys(localStorage).filter(k=>k.startsWith(PREFIX)||k==='study2a_unsent_draft_v1'); }
-    catch (_) { return; }
-    for (const k of keys) {
-      const raw=localStorage.getItem(k); let d;
-      try { const record=JSON.parse(raw); d=record.data||record; } catch (_) { continue; }
-      if (!d || d.group!==group || !d.session_id) continue;
-      screen('发现本机保存的记录','可以补交上次的记录，或保留记录并开始新实验。');
-      if (await choice(['补交记录','保留记录并开始新实验'])===1) return false;
+    try { keys=Object.keys(localStorage); } catch (_) { return []; }
+    const records=new Map();
+    for (const k of keys.filter(k=>k.startsWith(PREFIX)||k==='study2a_unsent_draft_v1')) {
       try {
-        await upload(d);
-        if(localStorage.getItem(k)===raw) localStorage.removeItem(k);
-        if (d.status === 'completed') {
-          await page('实验已完成','数据已提交。谢谢你的参与。','结束');
-        } else {
-          await page('部分记录已提交','上次已完成部分的记录已提交。你上次未完成整个实验。','结束');
-        }
-        return true;
-      } catch (_) { await page('尚未确认提交','原记录仍保存在本浏览器，请稍后重新打开链接补交。','结束'); return true; }
+        const raw=localStorage.getItem(k), wrapper=JSON.parse(raw), d=wrapper.data||wrapper;
+        if (d.group!==group || !d.session_id || (d.experiment_id && d.experiment_id!==ID)) continue;
+        const previous=records.get(d.session_id);
+        const copies=previous ? previous.copies : [];
+        copies.push({k,raw});
+        if (!previous || (d.save_revision||0)>=(previous.d.save_revision||0))
+          records.set(d.session_id,{d,copies});
+      } catch (_) { /* A damaged draft must not hide other recoverable sessions. */ }
     }
+    return [...records.values()].sort((a,b)=>String(b.d.saved_at||b.d.started_at).localeCompare(String(a.d.saved_at||a.d.started_at)));
+  }
+  function removeCopies(copies) {
+    for (const {k,raw} of copies) {
+      if (localStorage.getItem(k)===raw) localStorage.removeItem(k);
+    }
+  }
+  async function fullscreen() {
+    try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen(); } catch (_) {}
+  }
+  async function recover(group) {
+    const records=localRecords(group);
+    if (!records.length) return 'new';
+    let record=records[0];
+    if (records.length>1) {
+      screen('请选择你的记录','这台电脑上有多次实验记录。请按被试编号和开始时间选择。');
+      const i=await choice(records.map(({d})=>`编号 ${d.participant_id} · ${new Date(d.started_at).toLocaleString('zh-CN')}`));
+      record=records[i];
+    }
+    const {d,copies}=record, complete=d.status==='completed';
+    while (true) {
+      screen(complete?'上次已完成，数据待提交':'发现上次未完成的实验',complete
+        ?'补交成功后可以结束，也可以提交后从头开始一次新实验。'
+        :'继续作答会保留上次的进度。若从头开始，程序会先提交上次已完成的部分，再建立一份新记录。');
+      const index=await choice([complete?'补交完整记录并结束':'继续上次实验','提交上次记录，从头开始']);
+      if (!complete && index===0) {
+        await fullscreen();
+        startSession(d);
+        data.resumptions.push({at:iso(),previous_revision:revision});
+        save();
+        if (localOK) removeCopies(copies.filter(({k})=>k!==key()));
+        return 'continue';
+      }
+      screen('正在提交上次记录','请保持页面打开，直到提交完成。');
+      try {
+        await upload(index===1&&!complete ? {...d,close_reason:'restarted'} : d, index===1?'restart':'recovery');
+      } catch (_) {
+        await page('上次记录尚未提交','记录仍保存在本浏览器。请检查网络后重试。','返回选择');
+        continue;
+      }
+      removeCopies(copies);
+      if (index===1) return 'new';
+      await page('实验已完成','数据已提交。谢谢你的参与。','结束');
+      return 'done';
+    }
+  }
+  function startSession(record) {
+    data=record;
+    revision=data.save_revision||0;
+    data.stage_seconds ||= {};
+    data.progress ||= {};
+    data.resumptions ||= [];
+    data.interrupted_blocks ||= [];
+    data.resume_schema=1;
+    if (data.active_seconds==null) {
+      const legacyMs=Date.parse(data.saved_at)-Date.parse(data.started_at);
+      data.active_seconds=Number.isFinite(legacyMs)?Math.max(0,legacyMs/1000):0;
+    }
+    lastTick=now();
+    timer=setInterval(checkpoint,60000);
   }
   async function entry(group) {
     screen('实验 2a · 流程介绍','请使用电脑键盘，在安静的环境中独立完成。实验约需 30 分钟。你将填写一份问卷，体验1-back、2-back、3-back 和 4-back 四种字母任务、评价体验，再选择任务并完成随机抽中的一轮。');
     await choice(['开始']);
-    try { if(!document.fullscreenElement) await document.documentElement.requestFullscreen(); } catch (_) {}
+    await fullscreen();
     screen('请输入被试编号和本人手机号',`<form class="entry-fields" style="width:min(90%,28rem);margin:auto">
       <label>被试编号<input name="pid" required pattern=".*\\S.*"></label>
       <label>手机号<input name="phone" type="tel" required pattern="1[0-9]{10}" title="请填写11位手机号"></label>
       <button class="primary">继续</button></form>`);
     const form=$('form');
     await new Promise(r=>form.onsubmit=e=>{e.preventDefault();r();});
-    data={protocol_version:'study2a-web-v3',experiment_id:ID,session_id:crypto.randomUUID(),
+    startSession({protocol_version:'study2a-web-v4-resume',experiment_id:ID,session_id:crypto.randomUUID(),
       participant_id:form.elements.pid.value.trim(),phone:form.elements.phone.value.trim(),group,
       started_at:iso(),status:'in_progress',stage_seconds:{},display:{fullscreen:!!document.fullscreenElement,
       user_agent:navigator.userAgent},task_labels:[1,2,3,4].map(taskName),stimulus_renderer:'native-text-cross-large-v4',nfc_version:'Kuang_2005_items_1_17_7point_wording_rev1',
-      nfc:[],understanding:[],nback:[],tlx:[],cad:[],pair_results:[],payout:null};
-    started=now(); save(); void checkpoint();
-    timer=setInterval(checkpoint,60000);
-    for (const [code,label] of [['ArrowLeft','← 左方向键'],['ArrowRight','→ 右方向键']]) {
+      nfc:[],understanding:[],nback:[],tlx:[],cad:[],pair_results:[],payout:null});
+    data.progress.device_keys=0;
+    changeStage('entry');
+    save(); void checkpoint();
+  }
+  async function equipment() {
+    const progress=data.progress;
+    if (progress.device_keys===2 || data.nfc.length || data.nback.length || data.cad.length ||
+        (progress.device_keys==null && data.stage_seconds.entry>0)) return;
+    changeStage('entry');
+    const checks=[['ArrowLeft','← 左方向键'],['ArrowRight','→ 右方向键']];
+    for (let i=progress.device_keys||0;i<checks.length;i++) {
+      const [code,label]=checks[i];
       screen('设备检查',`请按键盘上的 <b>${label}</b>。`);
       await waitForArrow([code]);
+      progress.device_keys=i+1; save();
     }
-    data.stage_seconds.entry=(now()-started)/1000;
   }
   function showNfcItem(i) {
-    screen(`日常思考习惯　${i+1} / 17`,`<p class="item" style="font-size:clamp(18px,2.1vw,24px);font-weight:700">${items[i]}</p>
+    const item=data.nfc_version==='Kuang_2005_Cacioppo_items_1_17_Chinese_7point' ? (previousItems[i]||items[i]) : items[i];
+    screen(`日常思考习惯　${i+1} / 17`,`<p class="item" style="font-size:clamp(18px,2.1vw,24px);font-weight:700">${item}</p>
       <div style="max-width:426px;margin:1.5em auto">
         <div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:15px">
           <span>1 = 完全不符合</span><span>7 = 完全符合</span></div>
@@ -147,15 +235,19 @@
       </div>`);
   }
   async function nfc() {
-    const start=now();
-    await page('日常思考习惯','接下来有 17 句话。请根据你平时的情况，判断每句话与你有多符合。<strong>1 表示完全不符合，7 表示完全符合。</strong>请用鼠标点击最符合你情况的数字，点击后会自动进入下一题。','开始作答');
-    for (let i=0;i<items.length;i++) {
+    if (data.nfc.length>=items.length && data.nfc_total!=null) return;
+    changeStage('nfc');
+    if (!data.progress.nfc_intro && !data.nfc.length) {
+      await page('日常思考习惯','接下来有 17 句话。请根据你平时的情况，判断每句话与你有多符合。<strong>1 表示完全不符合，7 表示完全符合。</strong>请用鼠标点击最符合你情况的数字，点击后会自动进入下一题。','开始作答');
+      data.progress.nfc_intro=true; save();
+    }
+    for (let i=data.nfc.length;i<items.length;i++) {
       showNfcItem(i);
       const raw=1+await choice([1,2,3,4,5,6,7],$('.scale'),'scale-btn');
       data.nfc.push({item:i+1,raw,scored:reverse.has(i+1)?8-raw:raw}); save();
     }
     data.nfc_total=data.nfc.reduce((sum,x)=>sum+x.scored,0);
-    data.stage_seconds.nfc=(now()-start)/1000; save();
+    save();
   }
   const rule=n=>`本任务是 <strong>${taskName(n)}</strong>。请将当前字母与<strong>往前数 ${n} 个位置</strong>的字母比较。<br>
     <b class="green">相同，请按键盘上的【→ 右方向键】。</b><br>
@@ -176,44 +268,67 @@
     const demo = `${opening}按【← 左方向键】，同时记住看到的字母。<br>
       <strong>从第 ${n+1} 个字母开始，才需要比较。</strong>
       第 ${n+1} 个和第 1 个比，第 ${n+2} 个和第 2 个比，依此类推。`;
-    await page(taskName(n)+' · 规则理解',rule(n)+`<p>${demo}</p>先看两个例子。每次先用鼠标选位置，再用键盘判断是否相同。`,'看示例');
-
-    const conditions = shuffle([true, false]);
-    let lastPassedPosition = null;
-    for (const [index, same] of conditions.entries()) {
-      const title = `${taskName(n)} · 示例 ${index+1} / 2`;
-      let lastAttempt = null;
+    const attempts=data.understanding.filter(row=>row.n===n);
+    const passed=attempts.filter(row=>row.step==='response' && row.passed);
+    if (passed.length>=2) return;
+    if (data.progress.rule_n!==n && !attempts.length) {
+      await page(taskName(n)+' · 规则理解',rule(n)+`<p>${demo}</p>先看两个例子。每次先用鼠标选位置，再用键盘判断是否相同。`,'看示例');
+    }
+    data.progress.rule_n=n;
+    const first=attempts.find(row=>row.example===1);
+    let firstMatch=data.progress.example?.index===0 ? data.progress.example.match : undefined;
+    if (first) firstMatch=first.match ?? (first.letters ? first.letters.at(-1)===first.letters[first.letters.length-1-n] : true);
+    if (firstMatch==null) firstMatch=pick([true,false]);
+    let lastPassedPosition=passed.at(-1)?.target_position;
+    for (let index=passed.length;index<2;index++) {
+      const same=index===0?firstMatch:!firstMatch, title=`${taskName(n)} · 示例 ${index+1} / 2`;
+      let lastAttempt=null;
       while (true) {
-        const positions = [1,2,3].filter(pos => pos !== lastPassedPosition && pos !== lastAttempt);
-        const position = pick(positions);
-        lastAttempt = position;
-        const seq = Array.from({length:n+position}, () => pick(letters));
-        const compare = seq[position-1];
-        seq[seq.length-1] = same ? compare : pick(letters.filter(c => c !== compare));
+        let pending=data.progress.example;
+        if (!pending || pending.n!==n || pending.index!==index) {
+          const previous=data.understanding.at(-1);
+          if (previous?.n===n && previous.example===index+1 && previous.step==='position' && previous.passed && previous.letters) {
+            pending={n,index,position:previous.correct_position,letters:previous.letters,match:same,step:'response'};
+          } else {
+            const candidates=[1,2,3].filter(pos=>pos!==lastPassedPosition && pos!==lastAttempt);
+            const position=pick(candidates), seq=Array.from({length:n+position},()=>pick(letters));
+            const compare=seq[position-1];
+            seq[seq.length-1]=same ? compare : pick(letters.filter(c=>c!==compare));
+            pending={n,index,position,letters:seq.join(''),match:same,step:'position'};
+          }
+          data.progress.example=pending; save();
+        }
+        const {position}=pending, seq=[...pending.letters];
+        lastAttempt=position;
         const line = seq.map((c,i) => i === seq.length-1 ? `<b>【当前：${c}】</b>` : `${i+1}. ${c}`).join('　');
-        const base = {n,example:index+1,match:same,letters:seq.join('')};
-        screen(title,line+'<p>请用鼠标点选要和当前字母比较的位置。</p>');
-        const actions = $('.actions');
-        actions.classList.add('study2a-positions');
-        const selected = 1 + await choice(seq.slice(0,-1).map((_,i) => `第 ${i+1} 个`),actions);
-        data.understanding.push({...base,step:'position',selected_position:selected,correct_position:position,passed:selected===position});
-        save();
-        if (selected !== position) {
-          await page('再试一次',`从当前字母往前数 ${n} 个位置，是第 ${position} 个字母。`);
-          continue;
+        const base = {n,example:index+1,match:pending.match,letters:pending.letters};
+        if (pending.step==='position') {
+          screen(title,line+'<p>请用鼠标点选要和当前字母比较的位置。</p>');
+          const actions = $('.actions');
+          actions.classList.add('study2a-positions');
+          const selected = 1 + await choice(seq.slice(0,-1).map((_,i) => `第 ${i+1} 个`),actions);
+          data.understanding.push({...base,step:'position',selected_position:selected,correct_position:position,passed:selected===position});
+          if (selected===position) pending.step='response';
+          else delete data.progress.example;
+          save();
+          if (selected !== position) {
+            await page('再试一次',`从当前字母往前数 ${n} 个位置，是第 ${position} 个字母。`);
+            continue;
+          }
         }
         screen(title,line+'<p><strong>现在请用键盘作答。</strong><br>两个字母相同，按【→ 右方向键】。<br>两个字母不同，按【← 左方向键】。</p>');
         const response = await waitForArrow();
         const right = response === 'ArrowRight';
-        const passed = right === same;
+        const passed = right === pending.match;
         data.understanding.push({...base,step:'response',target_position:position,key:right?'right':'left',
-          correct_key:same?'right':'left',passed});
+          correct_key:pending.match?'right':'left',passed});
+        delete data.progress.example;
         save();
         if (passed) {
           lastPassedPosition = position;
           break;
         }
-        await page('再试一次',same?'两个字母相同，请按【→ 右方向键】。':'两个字母不同，请按【← 左方向键】。');
+        await page('再试一次',pending.match?'两个字母相同，请按【→ 右方向键】。':'两个字母不同，请按【← 左方向键】。');
       }
     }
   }
@@ -257,7 +372,7 @@
   async function rate(n) {
     screen(taskName(n)+' · 任务评价','请评价刚才两个区块的体验。每题的 1 分对应左端说明，20 分对应右端说明。');
     const form=document.createElement('form'); $('.body').append(form);
-    const scores={n}; data.tlx_draft=scores;
+    const scores=data.tlx_draft?.n===n ? data.tlx_draft : {n}; data.tlx_draft=scores; save();
     for(const [field,q,low,high] of ratings){
       const section=document.createElement('section');
       section.style.cssText='text-align:left;margin:1em 0;overflow-x:auto';
@@ -267,7 +382,7 @@
         <span style="grid-column:1;justify-self:center;white-space:nowrap">${low}</span>
         <span style="grid-column:20;justify-self:center;white-space:nowrap">${high}</span>
         ${Array.from({length:20},(_,i)=>`<label style="grid-row:2;display:grid;justify-items:center">
-        <input type="radio" required name="${field}" value="${i+1}">${i+1}</label>`).join('')}</div>`;
+        <input type="radio" required name="${field}" value="${i+1}" ${scores[field]===i+1?'checked':''}>${i+1}</label>`).join('')}</div>`;
       form.append(section);
     }
     form.onchange=e=>{scores[e.target.name]=Number(e.target.value);save();};
@@ -275,48 +390,102 @@
     await new Promise(r=>form.onsubmit=e=>{e.preventDefault();r();});
     data.tlx.push(scores); delete data.tlx_draft; save();
   }
+  function blockRows(n,num,stage) {
+    return data.nback.filter(row=>row.n===n && row.block===num && row.stage===stage);
+  }
+  async function completeBlock(n,num,stage) {
+    const rows=blockRows(n,num,stage);
+    if (rows.length===32) return rows;
+    const id=`${stage}/${n}/${num}`;
+    if (rows.length || data.progress.active_block===id) {
+      await page(taskName(n)+' · 继续实验','这一组字母上次没有做完。为了让你记住前面的字母，请从本组第 1 个字母重新开始。之前做完的组已经保留。','重新开始这一组');
+      if (rows.length) {
+        data.interrupted_blocks.push({n,block:num,stage,archived_at:iso(),rows});
+        data.nback=data.nback.filter(row=>!(row.n===n && row.block===num && row.stage===stage));
+      }
+    }
+    data.progress.active_block=id;
+    save();
+    const complete=await runBlock(n,num,stage);
+    delete data.progress.active_block; save();
+    return complete;
+  }
   async function experience() {
-    const start=now();
-    for(const n of [1,2,3,4]){
-      await understand(n);
-      await page(taskName(n)+' · 正式任务规则',
-        '每个区块有 32 轮。先看中央的“+”约 2 秒。<b>字母出现时立即判断，在字母消失前按一次键</b>（约 1.5 秒）。<br><br>'+rule(n),`开始 ${taskName(n)} 第 1 区块`);
-      for(const num of [1,2]){
-        const rows=await runBlock(n,num,'experience');
+    if (data.tlx.length>=4) return;
+    changeStage('nback');
+    const feedback=data.progress.feedback ||= {};
+    for (const n of [1,2,3,4]) {
+      if (data.tlx.some(row=>row.n===n)) continue;
+      const began=data.nback.some(row=>row.n===n && row.stage==='experience');
+      if (!began && data.progress.rules_ready!==n) {
+        await understand(n);
+        await page(taskName(n)+' · 正式任务规则',
+          '每个区块有 32 轮。先看中央的“+”约 2 秒。<b>字母出现时立即判断，在字母消失前按一次键</b>（约 1.5 秒）。<br><br>'+rule(n),`开始 ${taskName(n)} 第 1 区块`);
+        data.progress.rules_ready=n; save();
+      }
+      for (const num of [1,2]) {
+        const rows=await completeBlock(n,num,'experience');
+        if (feedback[n]>=num || data.tlx_draft?.n===n || (num===1 && blockRows(n,2,'experience').length)) continue;
         const acc=target=>{const a=rows.filter(x=>x.target===target);return (100*a.filter(x=>x.correct).length/a.length).toFixed(1)+'%';};
         await page(taskName(n)+' · 本区块已完成',`相同字母试次正确率：${acc(true)}<br>不同字母试次正确率：${acc(false)}`,num===1?`开始 ${taskName(n)} 第 2 区块`:'评价任务');
+        feedback[n]=num; save();
       }
       await rate(n);
     }
-    data.stage_seconds.nback=(now()-start)/1000;
   }
   async function offer(phase,pair,values,ordinal){
-    const order=shuffle(pair);
+    const pending=data.progress.offer;
+    const order=pending?.phase===phase && pending.ordinal===ordinal ? pending.order : shuffle(pair);
+    data.progress.offer={phase,ordinal,order}; save();
     screen(`${phase==='equal'?'等额':'动态'}积分选择　${ordinal} / ${phase==='equal'?18:36}`,'任务名称中的数字表示要往前数几位。请选择你更愿意接受的选项。');
     const start=now(), selected=order[await choice(order.map(n=>`${taskName(n)}　${(values[n]/100).toFixed(2)} 积分`))];
     const row={id:data.cad.length+1,phase,pair,left_n:order[0],right_n:order[1],
       left_cents:values[order[0]],right_cents:values[order[1]],selected_n:selected,
       selected_cents:values[selected],rt_ms:Math.round(now()-start)};
-    data.cad.push(row); return row;
+    data.cad.push(row); delete data.progress.offer; return row;
   }
-  async function cad(){
-    const start=now();
-    await page('随机抽取与额外报酬说明','每次会出现两个任务和各自对应的积分。请点击你更愿意做的那一项。<br><br>前 18 次选择中，两个任务的积分相同；后 36 次选择中，积分可能不同。全部选完后，会从<strong>后 36 次选择中随机抽取一次</strong>任务完成。<br><br>完成此次任务的积分会影响最终的报酬结算，积分越高额外报酬越高。','开始任务选择');
-    let ord=0;
-    for(const p of shuffle([...pairs,...pairs,...pairs])){
-      await offer('equal',p,{[p[0]]:250,[p[1]]:250},++ord);save();
+  const samePair=(a,b)=>a[0]===b[0] && a[1]===b[1];
+  function makePlan() {
+    // Previous versions saved answers but not the unshown part of the schedule.
+    const equal=data.cad.filter(r=>r.phase==='equal').map(r=>r.pair || [r.left_n,r.right_n].sort((a,b)=>a-b));
+    const dynamic=[];
+    for (const row of data.cad.filter(r=>r.phase==='dynamic')) {
+      if (!dynamic.some(p=>samePair(p,row.pair))) dynamic.push(row.pair);
     }
-    await page('动态积分选择','接下来，两个任务对应的积分可能不同。请继续选择你更愿意接受的选项。');
-    ord=0;
-    for(const p of shuffle(pairs)){
-      const votes=data.cad.filter(x=>x.phase==='equal'&&x.pair===p&&x.selected_n===p[0]).length;
+    const remaining=pairs.flatMap(p=>Array(3-equal.filter(q=>samePair(p,q)).length).fill(p));
+    return {equal:equal.concat(shuffle(remaining)),dynamic:dynamic.concat(shuffle(pairs.filter(p=>!dynamic.some(q=>samePair(p,q)))))};
+  }
+  async function cad() {
+    if (!data.payout) changeStage('cad');
+    const progress=data.progress;
+    const plan=data.cad_plan ||= makePlan();
+    if (!data.cad.length && !progress.cad_intro) {
+      await page('随机抽取与额外报酬说明','每次会出现两个任务和各自对应的积分。请点击你更愿意做的那一项。<br><br>前 18 次选择中，两个任务的积分相同；后 36 次选择中，积分可能不同。全部选完后，会从<strong>后 36 次选择中随机抽取一次</strong>任务完成。<br><br>完成此次任务的积分会影响最终的报酬结算，积分越高额外报酬越高。','开始任务选择');
+      progress.cad_intro=true; save();
+    }
+    const equal=data.cad.filter(r=>r.phase==='equal');
+    for (let i=equal.length;i<plan.equal.length;i++) {
+      const p=plan.equal[i];
+      equal.push(await offer('equal',p,{[p[0]]:250,[p[1]]:250},i+1)); save();
+    }
+    const dynamic=data.cad.filter(r=>r.phase==='dynamic');
+    if (!dynamic.length && !progress.dynamic_intro) {
+      await page('动态积分选择','接下来，两个任务对应的积分可能不同。请继续选择你更愿意接受的选项。');
+      progress.dynamic_intro=true; save();
+    }
+    data.pair_results=[];
+    for (const [index,p] of plan.dynamic.entries()) {
+      const votes=equal.filter(r=>p.includes(r.left_n) && p.includes(r.right_n) && r.selected_n===p[0]).length;
       const floating=votes>=2?p[0]:p[1], fixed=p.find(n=>n!==floating);
       let value=250;
-      for(let i=0;i<steps.length;i++){
-        const row=await offer('dynamic',p,{[floating]:value,[fixed]:500},++ord);
+      for (let i=0;i<steps.length;i++) {
+        const offset=index*steps.length+i;
+        let row=dynamic[offset];
+        if (row) { value=row.updated_floating_cents; continue; }
+        row=await offer('dynamic',p,{[floating]:value,[fixed]:500},offset+1);
         value=Math.max(0,Math.min(500,value+(row.selected_n===floating?-1:1)*steps[i]));
-        Object.assign(row,{pair_index:data.pair_results.length+1,round:i+1,floating_n:floating,
-          fixed_n:fixed,step_cents:steps[i],updated_floating_cents:value});save();
+        Object.assign(row,{pair_index:index+1,round:i+1,floating_n:floating,fixed_n:fixed,step_cents:steps[i],updated_floating_cents:value});
+        dynamic.push(row); save();
       }
       data.pair_results.push({pair:p,floating_n:floating,fixed_n:fixed,ip_points:value/100,floating_sv:1,fixed_sv:value/500});
     }
@@ -325,25 +494,35 @@
       const a=data.pair_results.filter(x=>x.pair.includes(n));
       data.global_sv[n]=a.reduce((s,x)=>s+(x.floating_n===n?1:x.fixed_sv),0)/a.length;
     }
-    const draw=pick(data.cad.filter(x=>x.phase==='dynamic'));
-    const payout=data.payout={drawn_choice_id:draw.id,n:draw.selected_n,shown_points:draw.selected_cents/100,block_completed:false};
-    data.stage_seconds.cad=(now()-start)/1000;save();
-    const payoutStart=now();
-    await page('抽签结果',`抽中的是你选择的【${taskName(payout.n)}】，当时显示 ${payout.shown_points.toFixed(2)} 积分。接下来，请完成一组 32 个字母。`,'开始任务');
-    await runBlock(payout.n,1,'payout'); payout.block_completed=true;
-    data.stage_seconds.payout=(now()-payoutStart)/1000;
+    if (!data.payout) {
+      const draw=pick(dynamic);
+      data.payout={drawn_choice_id:draw.id,n:draw.selected_n,shown_points:draw.selected_cents/100,block_completed:false};
+      save();
+    }
+    const payout=data.payout;
+    changeStage('payout');
+    if (blockRows(payout.n,1,'payout').length!==32) {
+      if (!progress.payout_started && !blockRows(payout.n,1,'payout').length) {
+        await page('抽签结果',`抽中的是你选择的【${taskName(payout.n)}】，当时显示 ${payout.shown_points.toFixed(2)} 积分。接下来，请完成一组 32 个字母。`,'开始任务');
+        progress.payout_started=true; save();
+      }
+      await completeBlock(payout.n,1,'payout');
+    }
+    payout.block_completed=true;
   }
-  async function main(){
-    const g=new URLSearchParams(location.search).get('g');
-    if(!['a','c'].includes(g)){screen('无法启动实验','请使用研究者提供的完整实验链接。');return;}
-    const group=g==='a'?'short_video_addiction':'control';
-    if(await recover(group)){window.study2aFinished=true;return;} await entry(group);await nfc();await experience();await cad();
-    clearInterval(timer);data.status='completed';data.finished_at=iso();
-    data.elapsed_seconds=Math.round((now()-started)/1000);save();
+  async function conduct(group) {
+    const action=await recover(group);
+    if (action==='done') { window.study2aFinished=true; return; }
+    if (action==='new') await entry(group);
+    await equipment(); await nfc(); await experience(); await cad();
+    clearInterval(timer);changeStage(null);data.status='completed';data.finished_at=iso();
+    data.elapsed_seconds=Math.round(data.active_seconds);save();
+    let retry=false;
     while(!confirmed){
       screen('正在提交数据','请保持页面打开，直到显示提交结果。');
-      try{await upload(data);confirmed=true;}
+      try{await upload(data,retry?'retry':undefined);confirmed=true;}
       catch(e){
+        retry=true;
         screen('提交尚未确认',localOK?'已在本浏览器保留完整记录，可恢复网络后重试。':'本地备份不可用，请保持页面打开并重试。');
         const msg=document.createElement('small');msg.textContent=e.message;$('.body').append(msg);
         await choice(['重试提交']);
@@ -353,6 +532,21 @@
     await page('实验已完成','服务器已确认收到数据。谢谢你的参与。','结束');
     if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
     window.study2aFinished=true;
+  }
+  async function main() {
+    const g=new URLSearchParams(location.search).get('g');
+    if (!['a','c'].includes(g)) {screen('无法启动实验','请使用研究者提供的完整实验链接。');return;}
+    const group=g==='a'?'short_video_addiction':'control';
+    if (!navigator.locks) {await conduct(group);return;}
+    // A second tab must not advance or overwrite the same participant's draft.
+    while (!window.study2aFinished) {
+      const acquired=await navigator.locks.request(PREFIX+group,{ifAvailable:true},async lock=>{
+        if (!lock) return false;
+        await conduct(group); return true;
+      });
+      if (acquired) return;
+      await page('实验已在其他标签页打开','请回到原来的实验页面。若要在此继续，请先关闭原页面。','重新检查');
+    }
   }
   window.study2aFrame=frame;
   window.study2aInit=function(){
@@ -371,7 +565,8 @@
     glyph.id='study2a-glyph';document.head.append(css);
     document.addEventListener('keydown',press);
     window.addEventListener('online',checkpoint);
-    window.addEventListener('pagehide',save);
+    window.addEventListener('pagehide',()=>{save();closed=true;});
+    window.addEventListener('pageshow',e=>{if(e.persisted) location.reload();});
     document.addEventListener('visibilitychange',()=>{if(document.hidden){save();void checkpoint();}});
     main().catch(e=>{
       save();screen('实验遇到问题','请联系研究者，并提供以下错误信息。');
