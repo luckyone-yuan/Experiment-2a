@@ -256,7 +256,7 @@
   const formalRules = n => `<div class="study2a-rules">
     <p>屏幕中央会先出现一个“+”，接着出现一个字母，然后再次出现“+”，再出现下一个字母，就这样依次进行……</p>
     <p>看到“+”时，请注视屏幕中央，等待字母出现。<br>
-    每次<strong>字母出现</strong>时，请判断<strong>当前字母</strong>与<strong>往前数第 ${n} 个字母</strong>是否相同。</p>
+    每次<strong>字母出现</strong>时，请判断<strong class="red">当前字母</strong>与<strong class="red">往前数第 ${n} 个字母</strong>是否相同。</p>
     <p>${keyRules}</p>
     <p>每个字母会显示 1.5 秒，请<strong>在字母消失前按一次键</strong>。</p>
     <p class="study2a-opening">${openingRule(n)}</p></div>`;
@@ -406,7 +406,7 @@
       const section=document.createElement('section');
       section.style.cssText='text-align:left;margin:1em 0;overflow-x:auto';
       const hint = field === 'performance'
-        ? '<p><strong>1 分表示完成得非常好，20 分表示完成得非常差。</strong></p>' : '';
+        ? '<p style="font-size:.72em"><strong>1 分表示完成得非常好，20 分表示完成得非常差。</strong></p>' : '';
       section.innerHTML=`<strong>${q}</strong>${hint}<div style="display:grid;grid-template-columns:repeat(20,minmax(1.7em,1fr));min-width:40em;padding:0 2em;font-size:.72em;text-align:center">
         <span style="grid-column:1;justify-self:center;white-space:nowrap">${low}</span>
         <span style="grid-column:20;justify-self:center;white-space:nowrap">${high}</span>
@@ -490,7 +490,7 @@
     const progress=data.progress;
     const plan=data.cad_plan ||= makePlan();
     if (!data.cad.length && !progress.cad_intro) {
-      await page('随机抽取与额外报酬说明','每次会出现两个任务和各自对应的积分。请点击你更愿意做的那一项。<br><br>前 18 次选择中，两个任务的积分相同；后 36 次选择中，积分可能不同。全部选完后，会从<strong>后 36 次选择中随机抽取一次</strong>任务完成。<br><br>完成此次任务的积分会影响最终的报酬结算，积分越高额外报酬越高。','开始任务选择');
+      await page('随机抽取与额外报酬说明','每次会出现<strong>两个任务</strong>和<strong>各自对应的积分</strong>。请<strong>点击</strong>你<strong>更愿意做的那一项</strong>。<br><br>前 18 次选择中，两个任务的积分相同；后 36 次选择中，积分可能不同。全部选完后，会从<strong>后 36 次选择中随机抽取一次</strong>任务完成。<br><br>完成此次任务的积分会影响最终的报酬结算，积分越高额外报酬越高。','开始任务选择');
       progress.cad_intro=true; save();
     }
     const equal=data.cad.filter(r=>r.phase==='equal');
