@@ -78,6 +78,10 @@
     try { localStorage.setItem(key(),JSON.stringify(data)); localOK=true; }
     catch (_) { localOK=false; }
   }
+  function participantFilenameId(value) {
+    // Keep readable IDs while removing path separators and filename control characters.
+    return String(value ?? '').trim().replace(/[^\p{L}\p{N}_-]/gu,'_').slice(0,32) || 'unknown-id';
+  }
   async function upload(d, reason) {
     const final=d.status==='completed';
     let tag=final?'final':'checkpoint_'+String(d.save_revision||0).padStart(5,'0');
@@ -88,7 +92,7 @@
     try {
       const res=await fetch(API,{method:'POST',signal:controller.signal,
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({experimentID:ID,filename:`study2a_${d.session_id}_${tag}.json`,
+        body:JSON.stringify({experimentID:ID,filename:`${participantFilenameId(d.participant_id)}_study2a_${d.session_id}_${tag}.json`,
           data:JSON.stringify({...d,trial_type:final?'final':'checkpoint'})})});
       const body=await res.json();
       if (!res.ok || body.error || body.success===false)
@@ -637,4 +641,5 @@
     });
   };
 })();
+
 
