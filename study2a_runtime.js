@@ -251,15 +251,29 @@
     save();
   }
   const keyRules = '<b class="green">相同，按【→ 右方向键】。</b><br><b class="red">不同，按【← 左方向键】。</b>';
-  const openingRule = n => `最开始的 ${n} 个字母，每次都按<strong>【←】</strong>，同时记住它们。<br>
-    从第 ${n+1} 个字母开始比较——第 ${n+1} 个和第 1 个比，第 ${n+2} 个和第 2 个比，依此类推。`;
-  const formalRules = n => `<div class="study2a-rules">
-    <p>屏幕中央会先出现一个“+”，接着出现一个字母，然后再次出现“+”，再出现下一个字母，就这样依次进行……</p>
-    <p>看到“+”时，请注视屏幕中央，等待字母出现。<br>
-    每次<strong>字母出现</strong>时，请判断<strong class="red">当前字母</strong>与<strong class="red">往前数第 ${n} 个字母</strong>是否相同。</p>
-    <p>${keyRules}</p>
-    <p>每个字母会显示 1.5 秒，请<strong>在字母消失前按一次键</strong>。</p>
-    <p class="study2a-opening">${openingRule(n)}</p></div>`;
+  const formalRules = (n, withExamples=false) => `<div class="study2a-rules">
+    <section><h2>任务规则</h2>
+      <p>屏幕中央会先出现“+”，接着出现一个字母，然后再次出现“+”，再出现下一个字母，依次进行。</p>
+      <p>每次<strong>字母出现</strong>时，请判断<strong class="red">当前字母</strong>与<strong class="red">往前数第 ${n} 个字母</strong>是否相同。</p>
+    </section>
+    <section><h2>按键说明</h2>
+      <div class="study2a-key-guide">
+        <div class="red"><strong>不同</strong><span class="study2a-key-arrow">←</span><strong>按左方向键</strong></div>
+        <div class="green"><strong>相同</strong><span class="study2a-key-arrow">→</span><strong>按右方向键</strong></div>
+      </div>
+    </section>
+    <section><h2>注意事项</h2><ul>
+      <li>看到“+”时，请注视屏幕中央，等待字母出现，<strong>不要按键</strong>。</li>
+      <li>每个字母显示 <strong>1.5 秒</strong>。请在字母出现后尽快判断，<strong>在字母消失前按一次键</strong>。</li>
+      <li>最开始的 <strong>${n} 个字母</strong>，每次都按<strong>【← 左方向键】</strong>，同时记住它们。</li>
+      <li>从第 <strong>${n+1} 个字母</strong>开始比较：第 <strong>${n+1}</strong> 个和第 <strong>1</strong> 个比，第 <strong>${n+2}</strong> 个和第 <strong>2</strong> 个比，依此类推。<strong>往前数时，只数字母，不数“+”。</strong></li>
+    </ul></section>
+    ${withExamples ? `<section><h2>示例说明</h2>
+      <p>接下来有两个示例，帮助你熟悉规则：</p>
+      <ol><li><strong>先用鼠标选择字母：</strong>点击需要与当前字母比较的那个字母。</li>
+      <li><strong>再用方向键判断：</strong>两者相同按<strong>【→】</strong>，不同按<strong>【←】</strong>。</li></ol>
+      <p>每一步作答后，都会告诉你是否正确。</p>
+    </section>` : ''}</div>`;
   function exampleScreen(title, seq, instruction, selectedPosition=null) {
     const previous=selectedPosition===null ? '' : seq.slice(0,-1).map((letter,i)=>
       `<span class="study2a-letter${i===selectedPosition-1?' study2a-selected':''}">${letter}</span>`).join('');
@@ -303,9 +317,7 @@
     const passed=attempts.filter(row=>row.step==='response' && row.passed);
     if (passed.length>=2) return;
     if (data.progress.rule_n!==n && !attempts.length) {
-      await page(taskName(n)+' · 规则理解',`<p>本任务是 <strong>${taskName(n)}</strong>。请判断<strong>当前字母</strong>与<strong>往前数第 ${n} 个字母</strong>是否相同。</p>
-        <p>${keyRules}</p><p>${openingRule(n)}</p>
-        <p>先看两个例子。每次先用鼠标点击需要比较的字母，再用键盘判断是否相同。</p>`,'看示例');
+      await page(taskName(n)+' · 任务说明',formalRules(n,true),'开始示例');
     }
     data.progress.rule_n=n;
     const first=attempts.find(row=>row.example===1);
@@ -589,7 +601,14 @@
     const css=document.createElement('style');
     css.textContent=`
       .study2a-rules{text-align:left}
-      .study2a-rules .study2a-opening{margin-top:1.3em}
+      .study2a-rules section+section{margin-top:1.25em}
+      .study2a-rules h2{font-size:1.05em;font-weight:700;line-height:1.5;margin:0 0 .45em}
+      .study2a-rules p{margin:.45em 0}
+      .study2a-rules ul,.study2a-rules ol{margin:.45em 0;padding-left:1.5em}
+      .study2a-rules li+li{margin-top:.35em}
+      .study2a-key-guide{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;max-width:620px;margin:.6em auto;text-align:center}
+      .study2a-key-guide>div{display:flex;flex-direction:column;align-items:center;gap:.2em}
+      .study2a-key-arrow{font-size:clamp(36px,4vw,48px);font-weight:800;line-height:1.2}
       .study2a-example-scroll{overflow-x:auto;margin:32px 0}
       .study2a-example-row,.study2a-example-options{display:flex;align-items:center;gap:clamp(8px,1.4vw,16px)}
       .study2a-example-row{width:max-content;min-width:100%;justify-content:center;padding:4px 4px 38px}
