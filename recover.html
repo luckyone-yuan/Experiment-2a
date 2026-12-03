@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>实验 2a · 下载本机记录</title>
+<style>
+:root{font-family:"Microsoft YaHei",system-ui,sans-serif;color:#142638;background:#f7f9fc}*{box-sizing:border-box}body{margin:0;padding:24px}main{max-width:900px;margin:24px auto;background:white;border:1px solid #d8e1eb;border-radius:16px;padding:32px;line-height:1.7}h1{font-size:28px}h2{font-size:21px}p{font-size:18px}button{font:inherit;padding:12px 22px;border:0;border-radius:8px;background:#205e9b;color:white;cursor:pointer}article{border-top:1px solid #d8e1eb;padding:20px 0;overflow-wrap:anywhere}.muted{color:#526579;font-size:15px}.notice{padding:16px;background:#fff4db;border-radius:8px}#status{font-size:17px}button:focus-visible{outline:3px solid #142638;outline-offset:3px}
+</style></head>
+<body><main><h1>实验 2a · 下载本机记录</h1>
+<p>请使用完成实验时的<strong>同一台电脑、同一个浏览器</strong>打开本页。原实验页面可以继续保持打开。</p>
+<p>找到自己的被试编号后，点击“下载记录”，把下载的 JSON 文件发给研究者。本页只读取并下载这台电脑上的实验记录，<strong>不会删除记录，也不会重新开始实验</strong>。</p>
+<button id="refresh" type="button">重新查找本机记录</button><p id="status" role="status" aria-live="polite"></p><div id="records"></div>
+<p class="muted">下载成功不代表云端上传成功。请保留原页面和下载文件，等待研究者确认收到。</p></main>
+<script>
+'use strict';
+const ID='tTgFBxDBEyJn',PREFIX='study2a:'+ID+':';
+const status=document.getElementById('status'),records=document.getElementById('records');
+function safeName(v){return String(v??'').trim().replace(/[^\p{L}\p{N}_-]/gu,'_').slice(0,40)||'unknown';}
+function element(tag,text,className){const el=document.createElement(tag);el.textContent=text;if(className)el.className=className;return el;}
+function scan(){
+  records.replaceChildren();status.textContent='正在查找……';
+  const found=new Map();let unreadable=0;
+  try{
+    for(const k of Object.keys(localStorage)){
+      if(!k.startsWith(PREFIX)&&k!=='study2a_unsent_draft_v1')continue;
+      try{
+        const wrapper=JSON.parse(localStorage.getItem(k)),d=wrapper?.data||wrapper;
+        if(!d||typeof d!=='object'||!d.session_id||(d.experiment_id&&d.experiment_id!==ID))continue;
+        const old=found.get(d.session_id);
+        if(!old||Number(d.save_revision||0)>=Number(old.save_revision||0))found.set(d.session_id,d);
+      }catch(e){unreadable++;}
+    }
+  }catch(e){status.textContent='浏览器不允许读取本机记录。请保留原实验页面，并联系研究者；不要清除浏览器数据。';return;}
+  const sorted=[...found.values()].sort((a,b)=>String(b.saved_at||b.started_at||'').localeCompare(String(a.saved_at||a.started_at||'')));
+  if(!sorted.length){status.textContent='没有找到可读取的本机记录。请确认这是完成实验时使用的浏览器和浏览器账号（若实验在无痕窗口完成，也需在同一个仍打开的无痕会话中打开本页）。请保留原实验页面并联系研究者，不要重做或清除数据。';return;}
+  status.textContent='找到 '+sorted.length+' 份记录。请核对被试编号和时间后下载。'+(unreadable?'另有 '+unreadable+' 份记录暂时无法读取，请联系研究者。':'');
+  for(const d of sorted){
+    const article=document.createElement('article');
+    article.append(element('h2','被试编号：'+String(d.participant_id??'未记录')));
+    const timestamp=d.saved_at||d.started_at;
+    const date=timestamp?new Date(timestamp):null;
+    article.append(element('p','最近保存：'+(date&&!Number.isNaN(date.getTime())?date.toLocaleString('zh-CN'):String(timestamp||'未知'))+'；状态：'+(d.status==='completed'?'已完成，等待核对提交':'部分记录'),'muted'));
+    const count=key=>Array.isArray(d[key])?d[key].length:0;
+    article.append(element('p','已保存：问卷 '+count('nfc')+' 题，字母任务 '+count('nback')+' 条，任务选择 '+count('cad')+' 次。','muted'));
+    const button=element('button','下载编号 '+String(d.participant_id??'未知')+' 的记录');button.type='button';
+    button.onclick=()=>{
+      try{
+        const payload={...d,trial_type:d.status==='completed'?'final':'checkpoint'};
+        const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json;charset=utf-8'}),url=URL.createObjectURL(blob);
+        const a=document.createElement('a');a.href=url;a.download=safeName(d.participant_id)+'_study2a_'+safeName(d.session_id)+'_local_backup.json';
+        document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+        status.textContent='已发起下载。请检查浏览器下载列表，将该 JSON 文件发送给研究者。原记录仍保存在本机。';
+      }catch(e){status.textContent='未能下载。请保留原实验页面，并联系研究者。';}
+    };
+    article.append(button);records.append(article);
+  }
+}
+document.getElementById('refresh').onclick=scan;scan();
+</script></body></html>
