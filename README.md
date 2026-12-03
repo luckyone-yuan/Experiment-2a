@@ -12,20 +12,19 @@
 
 PsychoJS 运行库从 `https://lib.pavlovia.org/psychojs-2026.2.4.js` 加载；网页不需要图像刺激，n-back 字母序列由程序生成。使用国内网络正式测试前，应确认该运行库网址、GitHub Pages 和 DataPipe 都可访问。
 
-## 组别链接
+## 统一实验链接
 
-通过 URL 查询参数区分组别；研究者应分别发送对应链接，参与者不在页面上自行选择组别：
+所有参与者共用一个网址：
 
-- 成瘾组：`https://luckyone-yuan.github.io/Experiment-2a/?g=a`
-- 对照组：`https://luckyone-yuan.github.io/Experiment-2a/?g=c`
+https://luckyone-yuan.github.io/Experiment-2a/
 
-缺少或无效的 `g` 参数会阻止开始实验。正式使用前请确认两个链接都部署到 GitHub Pages。
+无需任何分组参数，参与者无需选择组别。新记录的 `group` 为 `null`，`group_assignment` 为 `match_by_participant_id_after_collection`；研究者收数后使用 `participant_id` 与研究一的分组表匹配。旧链接中的 `g` 参数不再用于分组。旧版已保存记录保留原有字段，并可在统一入口恢复。
 
 ## 数据字段与保存
 
 每名被试完成后，页面向 DataPipe 提交一份 JSON 文件。文件中包括被试编号、手机号、组别和完整行为数据（NFC 回答、n-back 试次反应与正确率、主观评价、CAD 选择、抽中轮次及实验时长）。手机号和行为数据按研究者确认的方案保存在同一份记录中。文件名含随机 session ID，不直接包含手机号或被试编号。
 
-数据仅在完成时一次性提交；若参与者关闭页面或网络中断，浏览器内尚未提交的数据不会自动恢复。DataPipe experiment 需在后台启用接收新数据，并连接到目标 Drive 文件夹。
+作答过程中在本浏览器保存进度，并约每 60 秒尝试上传检查点；恢复网络和页面隐藏时也会尝试上传。完成后提交完整记录。关闭后可在同一设备、同一浏览器重新打开统一链接继续作答；未完成的 n-back 区块从该区块开始重做，原部分记录另存。离线数据需联网后再次打开页面才能补交，清除浏览器数据会移除尚未上传的本地记录。DataPipe experiment 需在后台启用接收新数据，并连接到目标 Drive 文件夹。
 
 ## 更新或重新导出
 
@@ -39,16 +38,17 @@ python build_project.py
 
 ## GitHub Pages 部署
 
-仓库内 `.github/workflows/pages.yml` 会在 `main` 更新时发布站点。首次启用时，在 GitHub 仓库 Settings → Pages → Build and deployment 中将 Source 设为 **GitHub Actions**。待 Actions 部署成功后，再检查上面的两条组别链接。
+仓库内 `.github/workflows/pages.yml` 会在 `main` 更新时发布站点。首次启用时，在 GitHub 仓库 Settings → Pages → Build and deployment 中将 Source 设为 **GitHub Actions**。待 Actions 部署成功后，再检查上面的统一实验链接。
 
 ## 收数前验收
 
 由中国大陆实际参与者网络和拟使用的电脑浏览器完整试跑：
 
-1. 打开正确组别链接，页面与 PsychoJS 运行库成功加载。
+1. 打开统一实验链接，页面与 PsychoJS 运行库成功加载。
 2. 完成编号/手机号登记、设备检查、17 项 NFC、四级 n-back、主观评价和 CAD。
 3. 完成抽中的 32 试次 n-back 区块并提交。
 4. 在 DataPipe experiment 后台确认该次提交成功，并在关联 Google Drive 文件夹确认收到 JSON 文件。
-5. 打开 JSON 核对 `participant_id`、`phone`、`group` 和行为数据字段。
+5. 打开 JSON 核对 `participant_id`、`phone`、`group`（新记录应为 `null`）和行为数据字段。
 
 只有以上链路在国内网络实测成功后，才开始正式招募。
+

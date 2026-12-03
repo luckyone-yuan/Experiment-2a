@@ -117,14 +117,14 @@
   async function page(title,html,label='继续') {
     screen(title,html); await choice([label]);
   }
-  function localRecords(group) {
+  function localRecords() {
     let keys;
     try { keys=Object.keys(localStorage); } catch (_) { return []; }
     const records=new Map();
     for (const k of keys.filter(k=>k.startsWith(PREFIX)||k==='study2a_unsent_draft_v1')) {
       try {
         const raw=localStorage.getItem(k), wrapper=JSON.parse(raw), d=wrapper.data||wrapper;
-        if (d.group!==group || !d.session_id || (d.experiment_id && d.experiment_id!==ID)) continue;
+        if (!d.session_id || (d.experiment_id && d.experiment_id!==ID)) continue;
         const previous=records.get(d.session_id);
         const copies=previous ? previous.copies : [];
         copies.push({k,raw});
@@ -142,8 +142,8 @@
   async function fullscreen() {
     try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen(); } catch (_) {}
   }
-  async function recover(group) {
-    const records=localRecords(group);
+  async function recover() {
+    const records=localRecords();
     if (!records.length) return 'new';
     let record=records[0];
     if (records.length>1) {
@@ -194,7 +194,7 @@
     lastTick=now();
     timer=setInterval(checkpoint,60000);
   }
-  async function entry(group) {
+  async function entry() {
     screen('实验 2a · 流程介绍','请使用电脑键盘，在安静的环境中独立完成。实验约需 30 分钟。你将填写一份问卷，体验1-back、2-back、3-back 和 4-back 四种字母任务、评价体验，再选择任务并完成随机抽中的一轮。');
     await choice(['开始']);
     await fullscreen();
@@ -205,7 +205,7 @@
     const form=$('form');
     await new Promise(r=>form.onsubmit=e=>{e.preventDefault();r();});
     startSession({protocol_version:'study2a-web-v4-resume',experiment_id:ID,session_id:crypto.randomUUID(),
-      participant_id:form.elements.pid.value.trim(),phone:form.elements.phone.value.trim(),group,
+      participant_id:form.elements.pid.value.trim(),phone:form.elements.phone.value.trim(),group:null,group_assignment:'match_by_participant_id_after_collection',
       started_at:iso(),status:'in_progress',stage_seconds:{},display:{fullscreen:!!document.fullscreenElement,
       user_agent:navigator.userAgent},task_labels:[1,2,3,4].map(taskName),stimulus_renderer:'native-text-cross-large-v4',nfc_version:'Kuang_2005_items_1_17_7point_wording_rev1',
       nfc:[],understanding:[],nback:[],tlx:[],cad:[],pair_results:[],payout:null});
@@ -552,10 +552,10 @@
     }
     payout.block_completed=true;
   }
-  async function conduct(group) {
-    const action=await recover(group);
+  async function conduct() {
+    const action=await recover();
     if (action==='done') { window.study2aFinished=true; return; }
-    if (action==='new') await entry(group);
+    if (action==='new') await entry();
     await equipment(); await nfc(); await experience(); await cad();
     clearInterval(timer);changeStage(null);data.status='completed';data.finished_at=iso();
     data.elapsed_seconds=Math.round(data.active_seconds);save();
@@ -576,17 +576,17 @@
     window.study2aFinished=true;
   }
   async function main() {
-    const g=new URLSearchParams(location.search).get('g');
-    if (!['a','c'].includes(g)) {screen('无法启动实验','请使用研究者提供的完整实验链接。');return;}
-    const group=g==='a'?'short_video_addiction':'control';
-    if (!navigator.locks) {await conduct(group);return;}
-    // A second tab must not advance or overwrite the same participant's draft.
+    // All participants use the same entry; grouping is matched offline by participant_id.
+    if (!navigator.locks) {await conduct();return;}
+    // Include legacy locks so a page opened with the previous version cannot run concurrently.
+    const lockNames=['all-participants','short_video_addiction','control'].map(name=>PREFIX+name);
+    async function withSessionLock(index=0) {
+      if (index===lockNames.length) {await conduct();return true;}
+      return navigator.locks.request(lockNames[index],{ifAvailable:true},async lock=>
+        lock ? withSessionLock(index+1) : false);
+    }
     while (!window.study2aFinished) {
-      const acquired=await navigator.locks.request(PREFIX+group,{ifAvailable:true},async lock=>{
-        if (!lock) return false;
-        await conduct(group); return true;
-      });
-      if (acquired) return;
+      if (await withSessionLock()) return;
       await page('实验已在其他标签页打开','请回到原来的实验页面。若要在此继续，请先关闭原页面。','重新检查');
     }
   }
@@ -637,3 +637,4 @@
     });
   };
 })();
+
